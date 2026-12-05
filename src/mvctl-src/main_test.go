@@ -89,7 +89,7 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("parsed %+v", s)
 	}
 	d := defaultSettings()
-	if d.LWOPort != 53 || d.LWOListenPort != 51820 || d.SSPort != 443 || d.PlainPort != 51820 || d.FailThreshold != 3 || len(d.HealthURLs) != 2 {
+	if strings.Join(d.Methods, ",") != "lwo,ss,plain" || d.LWOPort != 53 || d.LWOListenPort != 51820 || d.SSPort != 443 || d.PlainPort != 51820 || d.FailThreshold != 3 || len(d.HealthURLs) != 2 {
 		t.Fatalf("defaults %+v", d)
 	}
 	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\n"); err == nil || !strings.Contains(err.Error(), "WG_PRIVATE_KEY") {
@@ -275,5 +275,43 @@ func TestNormalizeAPIFeatureFormats(t *testing.T) {
 	}
 	if len(snap.Relays[2].Features) != 0 {
 		t.Fatalf("null features = %v", snap.Relays[2].Features)
+	}
+}
+
+func TestRankCandidates(t *testing.T) {
+	candidates := []Candidate{
+		{Relay: Relay{Hostname: "de-ber-demo-001"}, Method: "lwo"},
+		{Relay: Relay{Hostname: "de-ber-demo-002"}, Method: "ss"},
+		{Relay: Relay{Hostname: "de-ber-demo-003"}, Method: "plain"},
+	}
+	failures := map[string]int{"de-ber-demo-001/lwo": 2, "de-ber-demo-002/ss": 1}
+	rankCandidates(candidates, failures)
+	got := []string{candidateKey(candidates[0]), candidateKey(candidates[1]), candidateKey(candidates[2])}
+	want := []string{"de-ber-demo-003/plain", "de-ber-demo-002/ss", "de-ber-demo-001/lwo"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("rank = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestWriteFileAtomicPermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.conf")
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFileAtomic(path, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "new" {
+		t.Fatalf("content %q, err %v", got, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v, err %v", info.Mode(), err)
+	}
+	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Fatalf("temporary file remains: %v", err)
 	}
 }

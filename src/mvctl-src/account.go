@@ -251,5 +251,5 @@ func setKeys(path, address, privKey string) error {
 	}
 	set("WG_ADDRESS", address)
 	set("WG_PRIVATE_KEY", privKey)
-	return os.WriteFile(path, []byte(strings.TrimRight(strings.Join(lines, "\n"), "\n")+"\n"), 0o600)
+	return writeFileAtomic(path, []byte(strings.TrimRight(strings.Join(lines, "\n"), "\n")+"\n"), 0o600)
 }

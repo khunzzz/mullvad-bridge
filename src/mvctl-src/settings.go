@@ -32,7 +32,7 @@ const defaultHealthGateway = "http://10.64.0.1/"
 
 func defaultSettings() Settings {
 	return Settings{
-		Methods:        []string{"lwo", "ss"},
+		Methods:        []string{"lwo", "ss", "plain"},
 		MaxRelays:      8,
 		SocksAddr:      "127.0.0.1:1081",
 		LWOPort:        53,
@@ -172,5 +172,5 @@ func setLocation(path, location string) error {
 		lines = append(lines, "LOCATION="+location)
 	}
 	out := strings.TrimRight(strings.Join(lines, "\n"), "\n") + "\n"
-	return os.WriteFile(path, []byte(out), 0o600)
+	return writeFileAtomic(path, []byte(out), 0o600)
 }

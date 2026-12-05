@@ -231,8 +231,24 @@ func proxyClient(socksAddr string) (*http.Client, func()) {
 }
 
 func refreshSnapshot(path, socksAddr string) error {
+	var last error
+	for attempt := 1; attempt <= 3; attempt++ {
+		if err := refreshSnapshotOnce(path, socksAddr); err == nil {
+			return nil
+		} else {
+			last = err
+		}
+		if attempt < 3 {
+			time.Sleep(time.Duration(attempt*2) * time.Second)
+		}
+	}
+	return last
+}
+
+func refreshSnapshotOnce(path, socksAddr string) error {
 	cl, done := proxyClient(socksAddr)
 	defer done()
+	cl.Timeout = 45 * time.Second
 	resp, err := cl.Get(relayAPI)
 	if err != nil {
 		return err
@@ -253,9 +269,5 @@ func refreshSnapshot(path, socksAddr string) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeFileAtomic(path, out, 0o644)
 }

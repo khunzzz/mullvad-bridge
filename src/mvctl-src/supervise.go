@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sort"
 	"strconv"
 	"syscall"
 	"time"
@@ -27,12 +28,19 @@ type Supervisor struct {
 	hup                                    chan os.Signal
 	lastRefresh                            time.Time
 	checks                                 int
+	failures                               map[string]int
 }
 
 func (a *App) run() {
 	settingsPath, snapshotPath, statusPath, configPath, pidPath, singboxPath := a.paths()
-	if err := os.MkdirAll(a.runDir, 0o755); err != nil {
+	if err := os.MkdirAll(a.runDir, 0o700); err != nil {
 		log.Fatalf("mkdir %s: %v", a.runDir, err)
+	}
+	if err := os.Chmod(a.runDir, 0o700); err != nil {
+		log.Fatalf("chmod %s: %v", a.runDir, err)
+	}
+	if err := os.Chmod(settingsPath, 0o600); err != nil {
+		log.Fatalf("protect %s: %v", settingsPath, err)
 	}
 	s := &Supervisor{settingsPath: settingsPath, snapshotPath: snapshotPath, statusPath: statusPath,
 		configPath: configPath, pidPath: pidPath, singboxPath: singboxPath}
@@ -50,7 +58,7 @@ func (a *App) run() {
 	if _, s.clientKey, err = wgPublicKey(set.WGPrivateKey); err != nil {
 		log.Fatalf("%s: %v", settingsPath, err)
 	}
-	_ = os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644)
+	_ = os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
 	defer os.Remove(pidPath)
 
 	s.hup = make(chan os.Signal, 1)
@@ -101,6 +109,7 @@ func (s *Supervisor) round() error {
 		return err
 	}
 	cands := plan(resolve(snap, set.Location, set.MaxRelays), set.Methods)
+	rankCandidates(cands, s.failures)
 	s.tried = nil
 	s.st.Location = set.Location
 	if len(cands) == 0 {
@@ -123,17 +132,20 @@ func (s *Supervisor) round() error {
 		log.Printf("trying %s (%s / %s) via %s [%d/%d]", c.Relay.Hostname, c.Relay.Country, c.Relay.City, c.Method, i+1, len(cands))
 		ok, detail := s.try(c)
 		if !ok {
+			s.recordFailure(c)
 			log.Printf("failed %s via %s: %s", c.Relay.Hostname, c.Method, detail)
 			s.tried = append(s.tried, fmt.Sprintf("%s/%s: %s", c.Relay.Hostname, c.Method, detail))
 			s.setState("searching", "")
 			continue
 		}
 		log.Printf("CONNECTED %s via %s (%s)", c.Relay.Hostname, c.Method, detail)
+		delete(s.failures, candidateKey(c))
 		s.tried = nil
 		s.checks = 0
 		s.setState("connected", "")
 		s.updateExitIP()
 		reason := s.monitor(c)
+		s.recordFailure(c)
 		log.Printf("LOST %s via %s: %s", c.Relay.Hostname, c.Method, reason)
 		s.stopAll()
 		s.tried = []string{fmt.Sprintf("%s/%s lost: %s", c.Relay.Hostname, c.Method, reason)}
@@ -150,6 +162,26 @@ func (s *Supervisor) round() error {
 		s.wait(30 * time.Second)
 	}
 	return nil
+}
+
+func candidateKey(c Candidate) string {
+	return c.Relay.Hostname + "/" + c.Method
+}
+
+func rankCandidates(candidates []Candidate, failures map[string]int) {
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return failures[candidateKey(candidates[i])] < failures[candidateKey(candidates[j])]
+	})
+}
+
+func (s *Supervisor) recordFailure(c Candidate) {
+	if s.failures == nil {
+		s.failures = map[string]int{}
+	}
+	key := candidateKey(c)
+	if s.failures[key] < 3 {
+		s.failures[key]++
+	}
 }
 
 // try brings up one candidate and waits for the tunnel to answer. On success the tunnel stays up.
@@ -173,6 +205,9 @@ func (s *Supervisor) try(c Candidate) (bool, string) {
 	}
 	if err := writeJSON(s.configPath, cfg); err != nil {
 		return false, "write config: " + err.Error()
+	}
+	if err := checkConfig(s.singboxPath, s.configPath); err != nil {
+		return false, err.Error()
 	}
 	ch, err := StartChild(s.singboxPath, s.configPath)
 	if err != nil {

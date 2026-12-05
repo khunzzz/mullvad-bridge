@@ -5,6 +5,7 @@
 #          service mullvad-bridge enable && service mullvad-bridge start
 
 USE_PROCD=1
+umask 077
 START=95
 STOP=10
 
@@ -22,6 +23,7 @@ start_service() {
 
 	procd_open_instance mullvad-bridge
 	procd_set_param command "$PROG" run
+	procd_set_param env GOGC=25 GOMEMLIMIT=48MiB
 	procd_set_param respawn
 	procd_set_param limits nofile="65536 65536"
 	procd_set_param stdout 1

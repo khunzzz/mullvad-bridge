@@ -14,7 +14,7 @@ LOCATION=se
 
 # Obfuscation methods tried on each relay, in this order: lwo (UDP 53), ss (UDP 443),
 # plain (bare WireGuard, only if nothing blocks it).
-METHODS=lwo,ss
+METHODS=lwo,ss,plain
 
 # How many relays of the location take part in one round (they are shuffled every round).
 MAX_RELAYS=8
