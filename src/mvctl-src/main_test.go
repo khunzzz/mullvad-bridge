@@ -89,7 +89,7 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("parsed %+v", s)
 	}
 	d := defaultSettings()
-	if strings.Join(d.Methods, ",") != "lwo,quic,ss,tcp,plain" || d.LWOPort != 53 || d.LWOListenPort != 51820 || d.SSPort != 443 || d.QUICPort != 443 || d.TCPPort != 5001 || d.PlainPort != 51820 || d.FailThreshold != 3 || len(d.HealthURLs) != 2 {
+	if strings.Join(d.Methods, ",") != "lwo,quic,ss,tcp,plain" || d.LWOPort != 53 || d.LWOListenPort != 51820 || d.SSPort != 443 || d.QUICPort != 443 || d.TCPPort != 5001 || d.PlainPort != 51820 || d.FailThreshold != 3 || d.ReselectInterval != 6*time.Hour || len(d.HealthURLs) != 2 {
 		t.Fatalf("defaults %+v", d)
 	}
 	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\n"); err == nil || !strings.Contains(err.Error(), "WG_PRIVATE_KEY") {
@@ -318,9 +318,50 @@ func TestRankCandidates(t *testing.T) {
 	if len(s.failures) != 0 {
 		t.Fatalf("settings change recorded as network failure: %v", s.failures)
 	}
+	s.recordFailureForReason(candidates[0], "periodic reselection")
+	if len(s.failures) != 0 {
+		t.Fatalf("periodic reselection recorded as network failure: %v", s.failures)
+	}
 	s.recordFailureForReason(candidates[0], "checks failed")
 	if s.failures[candidateKey(candidates[0])] != 1 {
 		t.Fatalf("network failure not recorded: %v", s.failures)
+	}
+}
+
+func TestRankCandidatesWithLatency(t *testing.T) {
+	lwo := Candidate{Relay: Relay{Hostname: "de-ber-demo-001"}, Method: "lwo"}
+	quic := Candidate{Relay: Relay{Hostname: "de-ber-demo-001"}, Method: "quic"}
+	unknown := Candidate{Relay: Relay{Hostname: "de-ber-demo-002"}, Method: "ss"}
+	candidates := []Candidate{lwo, quic, unknown}
+	rtts := map[string]time.Duration{
+		candidateKey(lwo):  100 * time.Millisecond,
+		candidateKey(quic): 10 * time.Millisecond,
+	}
+	rankCandidatesWithLatency(candidates, nil, rtts, false)
+	if candidateKey(candidates[0]) != candidateKey(quic) {
+		t.Fatalf("lower scored QUIC not preferred: %v", candidates)
+	}
+	rtts[candidateKey(lwo)] = 50 * time.Millisecond
+	rankCandidatesWithLatency(candidates, nil, rtts, false)
+	if candidateKey(candidates[0]) != candidateKey(lwo) {
+		t.Fatalf("lower scored LWO not preferred: %v", candidates)
+	}
+	rankCandidatesWithLatency(candidates, nil, rtts, true)
+	if candidateKey(candidates[0]) != candidateKey(unknown) {
+		t.Fatalf("unmeasured candidate not preferred during exploration: %v", candidates)
+	}
+}
+
+func TestRecordLatency(t *testing.T) {
+	s := &Supervisor{}
+	c := Candidate{Relay: Relay{Hostname: "de-ber-demo-001"}, Method: "lwo"}
+	s.recordLatency(c, 100*time.Millisecond)
+	s.recordLatency(c, 50*time.Millisecond)
+	if got := s.rtts[candidateKey(c)]; got != 87*time.Millisecond+500*time.Microsecond {
+		t.Fatalf("EWMA = %s", got)
+	}
+	if s.lastRTT != 50*time.Millisecond {
+		t.Fatalf("last RTT = %s", s.lastRTT)
 	}
 }
 

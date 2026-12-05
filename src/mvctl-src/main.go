@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "2.1.0"
+const version = "2.2.0"
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)

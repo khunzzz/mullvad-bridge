@@ -11,22 +11,23 @@ import (
 
 // Settings is settings.conf: shell-style KEY=VALUE so it can be edited with vi on the router.
 type Settings struct {
-	WGAddress      string
-	WGPrivateKey   string
-	Location       string
-	Methods        []string
-	MaxRelays      int
-	SocksAddr      string
-	LWOPort        int
-	LWOListenPort  int
-	SSPort         int
-	QUICPort       int
-	TCPPort        int
-	PlainPort      int
-	ConnectTimeout time.Duration
-	CheckInterval  time.Duration
-	FailThreshold  int
-	HealthURLs     []string
+	WGAddress        string
+	WGPrivateKey     string
+	Location         string
+	Methods          []string
+	MaxRelays        int
+	SocksAddr        string
+	LWOPort          int
+	LWOListenPort    int
+	SSPort           int
+	QUICPort         int
+	TCPPort          int
+	PlainPort        int
+	ConnectTimeout   time.Duration
+	CheckInterval    time.Duration
+	FailThreshold    int
+	ReselectInterval time.Duration
+	HealthURLs       []string
 }
 
 const defaultHealthConnected = "https://am.i.mullvad.net/connected"
@@ -34,19 +35,20 @@ const defaultHealthGateway = "http://10.64.0.1/"
 
 func defaultSettings() Settings {
 	return Settings{
-		Methods:        []string{"lwo", "quic", "ss", "tcp", "plain"},
-		MaxRelays:      8,
-		SocksAddr:      "127.0.0.1:1081",
-		LWOPort:        53,
-		LWOListenPort:  51820,
-		SSPort:         443,
-		QUICPort:       443,
-		TCPPort:        5001,
-		PlainPort:      51820,
-		ConnectTimeout: 15 * time.Second,
-		CheckInterval:  30 * time.Second,
-		FailThreshold:  3,
-		HealthURLs:     []string{defaultHealthConnected, defaultHealthGateway},
+		Methods:          []string{"lwo", "quic", "ss", "tcp", "plain"},
+		MaxRelays:        8,
+		SocksAddr:        "127.0.0.1:1081",
+		LWOPort:          53,
+		LWOListenPort:    51820,
+		SSPort:           443,
+		QUICPort:         443,
+		TCPPort:          5001,
+		PlainPort:        51820,
+		ConnectTimeout:   15 * time.Second,
+		CheckInterval:    30 * time.Second,
+		FailThreshold:    3,
+		ReselectInterval: 6 * time.Hour,
+		HealthURLs:       []string{defaultHealthConnected, defaultHealthGateway},
 	}
 }
 
@@ -117,6 +119,13 @@ func parseSettings(raw string) (Settings, error) {
 		if s.FailThreshold, err = strconv.Atoi(v); err != nil || s.FailThreshold < 1 {
 			return s, fmt.Errorf("FAIL_THRESHOLD: %q is not a positive number", v)
 		}
+	}
+	if v, ok := get("RESELECT_INTERVAL"); ok {
+		seconds, e := strconv.Atoi(v)
+		if e != nil || seconds < 0 {
+			return s, fmt.Errorf("RESELECT_INTERVAL: %q is not a number of seconds", v)
+		}
+		s.ReselectInterval = time.Duration(seconds) * time.Second
 	}
 	if v, ok := get("HEALTH_URLS"); ok && v != "" {
 		var urls []string

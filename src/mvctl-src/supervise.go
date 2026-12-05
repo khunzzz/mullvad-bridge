@@ -32,6 +32,11 @@ type Supervisor struct {
 	lastRefresh                            time.Time
 	checks                                 int
 	failures                               map[string]int
+	rtts                                   map[string]time.Duration
+	lastRTT                                time.Duration
+	probeRTT                               time.Duration
+	explore                                bool
+	connectedAt                            time.Time
 }
 
 func (a *App) run() {
@@ -112,7 +117,8 @@ func (s *Supervisor) round() error {
 		return err
 	}
 	cands := plan(resolve(snap, set.Location, set.MaxRelays), set.Methods)
-	rankCandidates(cands, s.failures)
+	rankCandidatesWithLatency(cands, s.failures, s.rtts, s.explore)
+	s.explore = false
 	s.tried = nil
 	s.st.Location = set.Location
 	if len(cands) == 0 {
@@ -142,6 +148,8 @@ func (s *Supervisor) round() error {
 			continue
 		}
 		log.Printf("CONNECTED %s via %s (%s)", c.Relay.Hostname, c.Method, detail)
+		s.recordLatency(c, s.probeRTT)
+		s.connectedAt = time.Now()
 		delete(s.failures, candidateKey(c))
 		s.tried = nil
 		s.checks = 0
@@ -172,9 +180,67 @@ func candidateKey(c Candidate) string {
 }
 
 func rankCandidates(candidates []Candidate, failures map[string]int) {
+	rankCandidatesWithLatency(candidates, failures, nil, false)
+}
+
+func methodStealthPenalty(method string) time.Duration {
+	switch method {
+	case "lwo":
+		return 0
+	case "quic":
+		return 75 * time.Millisecond
+	case "ss":
+		return 150 * time.Millisecond
+	case "tcp":
+		return 500 * time.Millisecond
+	default:
+		return time.Second
+	}
+}
+
+func rankCandidatesWithLatency(candidates []Candidate, failures map[string]int, rtts map[string]time.Duration, explore bool) {
+	score := func(c Candidate) (time.Duration, bool) {
+		rtt, ok := rtts[candidateKey(c)]
+		if !ok || rtt <= 0 {
+			return 0, false
+		}
+		return rtt + methodStealthPenalty(c.Method), true
+	}
 	sort.SliceStable(candidates, func(i, j int) bool {
-		return failures[candidateKey(candidates[i])] < failures[candidateKey(candidates[j])]
+		fi, fj := failures[candidateKey(candidates[i])], failures[candidateKey(candidates[j])]
+		if fi != fj {
+			return fi < fj
+		}
+		si, ki := score(candidates[i])
+		sj, kj := score(candidates[j])
+		if ki != kj {
+			if explore {
+				return !ki
+			}
+			return ki
+		}
+		if ki && si != sj {
+			return si < sj
+		}
+		return false
 	})
+}
+
+func (s *Supervisor) recordLatency(c Candidate, rtt time.Duration) {
+	if rtt <= 0 {
+		return
+	}
+	if s.rtts == nil {
+		s.rtts = map[string]time.Duration{}
+	}
+	key := candidateKey(c)
+	previous := s.rtts[key]
+	if previous <= 0 {
+		s.rtts[key] = rtt
+	} else {
+		s.rtts[key] = (previous*3 + rtt) / 4
+	}
+	s.lastRTT = rtt
 }
 
 func (s *Supervisor) recordFailure(c Candidate) {
@@ -188,7 +254,7 @@ func (s *Supervisor) recordFailure(c Candidate) {
 }
 
 func (s *Supervisor) recordFailureForReason(c Candidate, reason string) {
-	if reason != "settings changed" {
+	if reason != "settings changed" && reason != "periodic reselection" {
 		s.recordFailure(c)
 	}
 }
@@ -273,7 +339,9 @@ func (s *Supervisor) try(c Candidate) (bool, string) {
 		if ch.Exited() {
 			return false, "sing-box exited: " + ch.Err()
 		}
+		started := time.Now()
 		if ok, detail, _ := probe(s.set); ok {
+			s.probeRTT = time.Since(started)
 			return true, detail
 		} else {
 			last = detail
@@ -302,12 +370,19 @@ func (s *Supervisor) monitor(c Candidate) string {
 		if s.child.Exited() {
 			return "sing-box exited: " + s.child.Err()
 		}
+		if s.set.ReselectInterval > 0 && !s.connectedAt.IsZero() && time.Since(s.connectedAt) >= s.set.ReselectInterval {
+			s.explore = true
+			return "periodic reselection"
+		}
 		if time.Since(s.lastRefresh) > 24*time.Hour {
 			s.refresh()
 		}
+		started := time.Now()
 		ok, detail, _ := probe(s.set)
 		if ok {
+			s.recordLatency(c, time.Since(started))
 			fails = 0
+			s.setState("connected", "")
 			s.checks++
 			if s.st.ExitIP == "" || s.checks%20 == 0 {
 				s.updateExitIP()
@@ -359,6 +434,7 @@ func (s *Supervisor) setState(state, errMsg string) {
 		s.st.Since = time.Now().UTC().Format(time.RFC3339)
 	}
 	s.st.State, s.st.LastError, s.st.Pid = state, errMsg, os.Getpid()
+	s.st.RTTMillis = s.lastRTT.Milliseconds()
 	s.st.LastRound = append([]string(nil), s.tried...)
 	_ = writeJSON(s.statusPath, s.st)
 }

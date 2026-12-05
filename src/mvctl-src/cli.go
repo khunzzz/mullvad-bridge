@@ -18,6 +18,7 @@ type Status struct {
 	Country   string   `json:"country,omitempty"`
 	City      string   `json:"city,omitempty"`
 	Method    string   `json:"method,omitempty"`
+	RTTMillis int64    `json:"rtt_ms,omitempty"`
 	Since     string   `json:"since"`
 	ExitIP    string   `json:"exit_ip,omitempty"`
 	LastRound []string `json:"last_round,omitempty"`
@@ -242,6 +243,9 @@ func (st Status) describe() string {
 	}
 	if st.ExitIP != "" {
 		fmt.Fprintf(&b, "exit IP : %s\n", st.ExitIP)
+	}
+	if st.RTTMillis > 0 {
+		fmt.Fprintf(&b, "RTT     : %d ms\n", st.RTTMillis)
 	}
 	fmt.Fprintf(&b, "since   : %s\n", since)
 	if st.LastError != "" {

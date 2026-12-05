@@ -25,6 +25,9 @@ CONNECT_TIMEOUT=15
 CHECK_INTERVAL=30
 FAIL_THRESHOLD=3
 
+# Re-evaluate other relays and methods every 6 hours; 0 disables periodic reselection.
+RESELECT_INTERVAL=21600
+
 # Ports. LWO_LISTEN_PORT is a local UDP port of the router: change it if something already
 # listens on 51820 (for example a WireGuard server on the router).
 LWO_PORT=53
