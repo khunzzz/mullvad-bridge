@@ -148,7 +148,7 @@ func (s *Supervisor) round() error {
 		s.setState("connected", "")
 		s.updateExitIP()
 		reason := s.monitor(c)
-		s.recordFailure(c)
+		s.recordFailureForReason(c, reason)
 		log.Printf("LOST %s via %s: %s", c.Relay.Hostname, c.Method, reason)
 		s.stopAll()
 		s.tried = []string{fmt.Sprintf("%s/%s lost: %s", c.Relay.Hostname, c.Method, reason)}
@@ -184,6 +184,12 @@ func (s *Supervisor) recordFailure(c Candidate) {
 	key := candidateKey(c)
 	if s.failures[key] < 3 {
 		s.failures[key]++
+	}
+}
+
+func (s *Supervisor) recordFailureForReason(c Candidate, reason string) {
+	if reason != "settings changed" {
+		s.recordFailure(c)
 	}
 }
 

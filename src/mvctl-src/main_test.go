@@ -313,6 +313,15 @@ func TestRankCandidates(t *testing.T) {
 			t.Fatalf("rank = %v, want %v", got, want)
 		}
 	}
+	s := &Supervisor{}
+	s.recordFailureForReason(candidates[0], "settings changed")
+	if len(s.failures) != 0 {
+		t.Fatalf("settings change recorded as network failure: %v", s.failures)
+	}
+	s.recordFailureForReason(candidates[0], "checks failed")
+	if s.failures[candidateKey(candidates[0])] != 1 {
+		t.Fatalf("network failure not recorded: %v", s.failures)
+	}
 }
 
 func TestWriteFileAtomicPermissions(t *testing.T) {
