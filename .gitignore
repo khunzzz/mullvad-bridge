@@ -1,0 +1,10 @@
+/settings.conf
+/pending-key
+/mvctl
+/sing-box
+/src/mvctl
+/src/lwo-proxy-src/lwo-proxy
+/manual/lwo-proxy
+*.tmp
+relays-snapshot*.json*
+.relays-snapshot-*

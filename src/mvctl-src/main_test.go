@@ -1,0 +1,279 @@
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func testSnapshot() *Snapshot {
+	return &Snapshot{Relays: []Relay{
+		{Hostname: "se-sto-demo-001", Active: true, IPv4: "198.51.100.1", PublicKey: "k1", Features: []string{"lwo", "quic"}, SSIPv4: []string{"198.51.100.2"}, CountryCode: "SE", Country: "Sweden", City: "Stockholm"},
+		{Hostname: "se-sto-demo-002", Active: true, IPv4: "198.51.100.3", PublicKey: "k2", Features: nil, SSIPv4: []string{"198.51.100.4"}, CountryCode: "SE", Country: "Sweden", City: "Stockholm"},
+		{Hostname: "se-got-demo-001", Active: true, IPv4: "198.51.100.5", PublicKey: "k3", Features: []string{"quic"}, SSIPv4: nil, CountryCode: "SE", Country: "Sweden", City: "Gothenburg"},
+		{Hostname: "de-ber-demo-001", Active: true, IPv4: "198.51.100.8", PublicKey: "k4", Features: []string{"lwo"}, SSIPv4: []string{"198.51.100.9"}, CountryCode: "DE", Country: "Germany", City: "Berlin"},
+		{Hostname: "se-sto-demo-003", Active: false, IPv4: "198.51.100.6", PublicKey: "k5", Features: []string{"lwo"}, SSIPv4: []string{"198.51.100.7"}, CountryCode: "SE", Country: "Sweden", City: "Stockholm"},
+	}}
+}
+
+func TestLocationMatches(t *testing.T) {
+	r := Relay{Hostname: "se-sto-demo-009", IPv4: "198.51.100.23", CountryCode: "SE"}
+	for loc, want := range map[string]bool{
+		"": true, "any": true, "SE": true, "se": true, "se-sto": true, "SE-STO": true,
+		"se-sto-demo-009": true, "se-sto-demo-009.relays.mullvad.net": true, "198.51.100.23": true,
+		"de": false, "se-got": false, "se-sto-demo-001": false, "fi": false,
+	} {
+		if got := locationMatches(r, loc); got != want {
+			t.Fatalf("locationMatches(%q) = %v, want %v", loc, got, want)
+		}
+	}
+}
+
+func TestResolveAndPlan(t *testing.T) {
+	snap := testSnapshot()
+	names := func(rs []Relay) string {
+		var s []string
+		for _, r := range rs {
+			s = append(s, r.Hostname)
+		}
+		return strings.Join(s, ",")
+	}
+	if got := names(resolve(snap, "se", 10)); strings.Count(got, ",") != 2 || strings.Contains(got, "de-") || strings.Contains(got, "wg-003") {
+		t.Fatalf("resolve(se) = %q", got)
+	}
+	if got := names(resolve(snap, "se-sto", 10)); strings.Count(got, ",") != 1 || strings.Contains(got, "got") {
+		t.Fatalf("resolve(se-sto) = %q", got)
+	}
+	if got := names(resolve(snap, "se-sto-demo-002", 10)); got != "se-sto-demo-002" {
+		t.Fatalf("resolve(hostname) = %q", got)
+	}
+	if got := len(resolve(snap, "se", 2)); got != 2 {
+		t.Fatalf("cap ignored: %d", got)
+	}
+	// Relays with more methods come first, whatever the shuffle does.
+	if first := resolve(snap, "se", 10)[0].Hostname; first != "se-sto-demo-001" {
+		t.Fatalf("first = %s, want se-sto-demo-001", first)
+	}
+
+	var pairs []string
+	for _, c := range plan(resolve(snap, "se", 10), []string{"lwo", "ss"}) {
+		pairs = append(pairs, c.Relay.Hostname[len("se-"):]+"/"+c.Method)
+	}
+	if len(pairs) != 3 || strings.Contains(strings.Join(pairs, " "), "got") || pairs[0] != "sto-demo-001/lwo" || pairs[1] != "sto-demo-001/ss" {
+		t.Fatalf("plan(lwo,ss) = %v", pairs)
+	}
+	pairs = nil
+	for _, c := range plan(resolve(snap, "se", 10), []string{"lwo", "ss", "plain"}) {
+		pairs = append(pairs, c.Relay.Hostname[len("se-"):]+"/"+c.Method)
+	}
+	// 001: lwo, ss, plain; 002: ss, plain; got: plain -> 6
+	if len(pairs) != 6 {
+		t.Fatalf("plan(lwo,ss,plain) = %v", pairs)
+	}
+}
+
+func TestSettings(t *testing.T) {
+	s, err := parseSettings("# comment\nWG_ADDRESS=198.51.100.12\nWG_PRIVATE_KEY=\"abc\"\nLOCATION=SE\nMETHODS=ss, lwo\nMAX_RELAYS=3\nCONNECT_TIMEOUT=7\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.WGAddress != "198.51.100.12" || s.WGPrivateKey != "abc" || s.Location != "se" || s.wgCIDR() != "198.51.100.12/32" {
+		t.Fatalf("parsed %+v", s)
+	}
+	if strings.Join(s.Methods, ",") != "ss,lwo" || s.MaxRelays != 3 || s.ConnectTimeout != 7*time.Second {
+		t.Fatalf("parsed %+v", s)
+	}
+	d := defaultSettings()
+	if d.LWOPort != 53 || d.LWOListenPort != 51820 || d.SSPort != 443 || d.PlainPort != 51820 || d.FailThreshold != 3 || len(d.HealthURLs) != 2 {
+		t.Fatalf("defaults %+v", d)
+	}
+	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\n"); err == nil || !strings.Contains(err.Error(), "WG_PRIVATE_KEY") {
+		t.Fatalf("missing private key not reported: %v", err)
+	}
+	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\nWG_PRIVATE_KEY=k\nMETHODS=quic\n"); err == nil {
+		t.Fatal("unknown method accepted")
+	}
+	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\nWG_PRIVATE_KEY=k\nSS_PORT=abc\n"); err == nil {
+		t.Fatal("bad port accepted")
+	}
+}
+
+func TestBuildConfig(t *testing.T) {
+	s := defaultSettings()
+	s.WGAddress, s.WGPrivateKey = "198.51.100.14", "PRIV"
+	for _, c := range []Candidate{
+		{Relay: Relay{Hostname: "a", IPv4: "198.51.100.16", PublicKey: "KA", Features: []string{"lwo"}}, Method: "lwo"},
+		{Relay: Relay{Hostname: "b", IPv4: "198.51.100.17", PublicKey: "KB", SSIPv4: []string{"198.51.100.18"}}, Method: "ss"},
+		{Relay: Relay{Hostname: "c", IPv4: "198.51.100.19", PublicKey: "KC"}, Method: "plain"},
+	} {
+		cfg, err := buildConfig(s, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(cfg)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		ep := m["endpoints"].([]any)[0].(map[string]any)
+		peer := ep["peers"].([]any)[0].(map[string]any)
+		if ep["private_key"] != "PRIV" || ep["address"].([]any)[0] != "198.51.100.14/32" || peer["public_key"] == nil {
+			t.Fatalf("%s: %s", c.Method, b)
+		}
+		switch c.Method {
+		case "lwo":
+			if peer["address"] != "127.0.0.1" || peer["port"] != float64(51820) || ep["detour"] != nil || len(m["outbounds"].([]any)) != 1 {
+				t.Fatalf("lwo: %s", b)
+			}
+		case "ss":
+			ss := m["outbounds"].([]any)[0].(map[string]any)
+			if ep["detour"] != ssTag || ss["server"] != "198.51.100.18" || ss["server_port"] != float64(443) || ss["password"] != ssPassword || peer["address"] != "127.0.0.1" {
+				t.Fatalf("ss: %s", b)
+			}
+		case "plain":
+			if peer["address"] != "198.51.100.19" || peer["port"] != float64(51820) || ep["detour"] != nil {
+				t.Fatalf("plain: %s", b)
+			}
+		}
+		dns := m["dns"].(map[string]any)["servers"].([]any)[0].(map[string]any)
+		if dns["server"] != "10.64.0.1" || dns["detour"] != tunnelTag {
+			t.Fatalf("dns: %s", b)
+		}
+		in := m["inbounds"].([]any)[0].(map[string]any)
+		if in["listen_port"] != float64(1081) || in["listen"] != "127.0.0.1" {
+			t.Fatalf("inbound: %s", b)
+		}
+	}
+	if _, err := buildConfig(s, Candidate{Relay: Relay{Hostname: "x", IPv4: "198.51.100.1"}, Method: "ss"}); err == nil {
+		t.Fatal("ss without address accepted")
+	}
+}
+
+func TestSetLocationRewrite(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.conf")
+	orig := "# Mullvad router key\nWG_ADDRESS=198.51.100.12\nWG_PRIVATE_KEY=abc\nLOCATION=se\nMETHODS=lwo,ss\n"
+	if err := os.WriteFile(p, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := setLocation(p, "de-ber"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(p)
+	want := strings.Replace(orig, "LOCATION=se", "LOCATION=de-ber", 1)
+	if string(got) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if err := setLocation(p, "nl"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = os.ReadFile(p)
+	if strings.Count(string(got), "LOCATION=") != 1 || !strings.Contains(string(got), "LOCATION=nl") {
+		t.Fatalf("second set:\n%s", got)
+	}
+	if err := setLocation(p, "se-sto"); strings.Contains(string(got), "# Mullvad router key\n") == false && err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLwoRoundTripAndKeys(t *testing.T) {
+	key := bytes.Repeat([]byte{0xef}, 32)
+	pkt := make([]byte, 132)
+	pkt[0] = lwoData
+	orig := append([]byte(nil), pkt...)
+	lwoObfuscate(pkt, key, 0x5a)
+	if bytes.Equal(pkt, orig) || !bytes.Equal(pkt[32:], orig[32:]) || pkt[1] != 0x5a|0x80 {
+		t.Fatal("obfuscate")
+	}
+	lwoDeobfuscate(pkt, key)
+	if !bytes.Equal(pkt, orig) {
+		t.Fatal("round trip")
+	}
+	for typ, n := range map[byte]int{lwoInitiation: 148, lwoResponse: 92, lwoCookie: 64, lwoData: 32} {
+		if lwoHeaderLen(typ) != n {
+			t.Fatalf("header len %d", typ)
+		}
+	}
+	if _, _, err := wgPublicKey(base64.StdEncoding.EncodeToString(make([]byte, 32))); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := wgPublicKey("not a key"); err == nil {
+		t.Fatal("bad private key accepted")
+	}
+}
+
+func TestParseExitIP(t *testing.T) {
+	if got := parseExitIP([]byte(`{"ipv4":"198.51.100.24","mullvad_exit_ip":true}`)); got != "198.51.100.24" {
+		t.Fatalf("exit ip %q", got)
+	}
+	if got := parseExitIP([]byte(`{"ipv4":"198.51.100.24","mullvad_exit_ip":false}`)); got != "" {
+		t.Fatalf("must be empty when not on Mullvad, got %q", got)
+	}
+}
+
+func TestAPIFeatures(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want string
+	}{
+		{`["lwo","quic"]`, "lwo,quic"},
+		{`{"quic":{"addr_in":["192.0.2.1"]},"lwo":{},"daita":{}}`, "daita,lwo,quic"},
+		{`null`, ""},
+	}
+	for _, test := range tests {
+		var features apiFeatures
+		if err := json.Unmarshal([]byte(test.raw), &features); err != nil {
+			t.Fatalf("Unmarshal(%s): %v", test.raw, err)
+		}
+		if got := strings.Join(features, ","); got != test.want {
+			t.Fatalf("Unmarshal(%s) = %q, want %q", test.raw, got, test.want)
+		}
+	}
+	for _, raw := range []string{`42`, `[1]`} {
+		var features apiFeatures
+		if err := json.Unmarshal([]byte(raw), &features); err == nil {
+			t.Fatalf("Unmarshal(%s) accepted invalid features", raw)
+		}
+	}
+}
+
+func TestNormalizeAPIFeatureFormats(t *testing.T) {
+	relays := make([]map[string]any, 50)
+	for i := range relays {
+		features := any(map[string]any{"lwo": map[string]any{}, "daita": map[string]any{}})
+		if i == 1 {
+			features = []string{"lwo", "quic"}
+		} else if i == 2 {
+			features = nil
+		}
+		relays[i] = map[string]any{
+			"hostname": "de-ber-demo-001", "active": true, "ipv4_addr_in": "192.0.2.1",
+			"public_key": "key", "features": features, "location": "de-ber",
+		}
+	}
+	raw, err := json.Marshal(map[string]any{
+		"locations": map[string]any{"de-ber": map[string]any{"country": "Germany", "city": "Berlin"}},
+		"wireguard": map[string]any{"relays": relays},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := normalizeAPI(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Relays) != 50 {
+		t.Fatalf("normalized %d relays", len(snap.Relays))
+	}
+	if got := strings.Join(snap.Relays[0].Features, ","); got != "daita,lwo" {
+		t.Fatalf("object features = %q", got)
+	}
+	if got := strings.Join(snap.Relays[1].Features, ","); got != "lwo,quic" {
+		t.Fatalf("array features = %q", got)
+	}
+	if len(snap.Relays[2].Features) != 0 {
+		t.Fatalf("null features = %v", snap.Relays[2].Features)
+	}
+}

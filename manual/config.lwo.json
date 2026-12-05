@@ -1,0 +1,39 @@
+{
+  "log": { "level": "warn", "timestamp": true },
+  "dns": {
+    "servers": [
+      { "type": "udp", "tag": "mullvad-dns", "server": "10.64.0.1", "detour": "mullvad" }
+    ],
+    "final": "mullvad-dns"
+  },
+  "inbounds": [
+    { "type": "mixed", "tag": "bridge-in", "listen": "127.0.0.1", "listen_port": 1081 }
+  ],
+  "endpoints": [
+    {
+      "type": "wireguard",
+      "tag": "mullvad",
+      "mtu": 1380,
+      "address": ["REPLACE_WG_ADDRESS/32"],
+      "private_key": "REPLACE_WG_PRIVATE_KEY",
+      "peers": [
+        {
+          "address": "127.0.0.1",
+          "port": 51820,
+          "public_key": "REPLACE_WG_PEER_PUBLIC_KEY",
+          "allowed_ips": ["0.0.0.0/0", "::/0"],
+          "persistent_keepalive_interval": 25
+        }
+      ]
+    }
+  ],
+  "outbounds": [
+    { "type": "direct", "tag": "direct" }
+  ],
+  "route": {
+    "rules": [
+      { "inbound": "bridge-in", "action": "route", "outbound": "mullvad" }
+    ],
+    "final": "direct"
+  }
+}

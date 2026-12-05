@@ -1,0 +1,55 @@
+{
+  "log": { "level": "warn", "timestamp": true },
+  "dns": {
+    "servers": [
+      { "type": "udp", "tag": "mullvad-dns", "server": "10.64.0.1", "detour": "mullvad" }
+    ],
+    "final": "mullvad-dns"
+  },
+  "inbounds": [
+    { "type": "mixed", "tag": "bridge-in", "listen": "127.0.0.1", "listen_port": 1081 }
+  ],
+  "endpoints": [
+    {
+      "type": "wireguard",
+      "tag": "mullvad",
+      "mtu": 1280,
+      "address": ["REPLACE_WG_ADDRESS/32"],
+      "private_key": "REPLACE_WG_PRIVATE_KEY",
+      "peers": [
+        {
+          "address": "REPLACE_WG_ENDPOINT_HOST",
+          "port": 51820,
+          "public_key": "REPLACE_WG_PEER_PUBLIC_KEY",
+          "allowed_ips": ["0.0.0.0/0", "::/0"],
+          "persistent_keepalive_interval": 25
+        }
+      ],
+      "detour": "vless-reality"
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "vless",
+      "tag": "vless-reality",
+      "server": "REPLACE_VLESS_HOST",
+      "server_port": 443,
+      "uuid": "REPLACE_VLESS_UUID",
+      "flow": "xtls-rprx-vision",
+      "packet_encoding": "xudp",
+      "tls": {
+        "enabled": true,
+        "server_name": "REPLACE_REALITY_SNI",
+        "utls": { "enabled": true, "fingerprint": "chrome" },
+        "reality": { "enabled": true, "public_key": "REPLACE_REALITY_PBK", "short_id": "REPLACE_REALITY_SID" }
+      }
+    },
+    { "type": "direct", "tag": "direct" }
+  ],
+  "route": {
+    "rules": [
+      { "inbound": "bridge-in", "action": "route", "outbound": "mullvad" }
+    ],
+    "final": "direct"
+  }
+}

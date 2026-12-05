@@ -1,0 +1,41 @@
+#!/bin/sh /etc/rc.common
+# procd init for mvctl: Mullvad WireGuard tunnel manager (LWO / Shadowsocks obfuscation).
+# mvctl starts and supervises sing-box itself.
+# Install: cp mullvad-bridge.init /etc/init.d/mullvad-bridge; chmod +x;
+#          service mullvad-bridge enable && service mullvad-bridge start
+
+USE_PROCD=1
+START=95
+STOP=10
+
+PROG=/opt/mullvad-bridge/mvctl
+CONF=/opt/mullvad-bridge/settings.conf
+
+check() {
+	"$PROG" status
+}
+extra_command "check" "Show tunnel state: relay, method, exit IP, last errors"
+
+start_service() {
+	[ -x "$PROG" ] || { echo "$PROG not found or not executable" >&2; return 1; }
+	[ -f "$CONF" ] || { echo "$CONF not found" >&2; return 1; }
+
+	procd_open_instance mullvad-bridge
+	procd_set_param command "$PROG" run
+	procd_set_param respawn
+	procd_set_param limits nofile="65536 65536"
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param file "$CONF"
+	procd_close_instance
+}
+
+# `service mullvad-bridge reload` (and a changed settings.conf) make mvctl re-read its settings.
+reload_service() {
+	pid=$(cat /var/run/mullvad-bridge/pid 2>/dev/null)
+	[ -n "$pid" ] && kill -HUP "$pid" 2>/dev/null
+}
+
+service_triggers() {
+	procd_add_reload_trigger "$CONF"
+}
