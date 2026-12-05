@@ -15,16 +15,23 @@ import (
 )
 
 // Relay is one WireGuard relay in the normalized relay list (snapshot format).
+type QuicFeature struct {
+	AddrIn []string `json:"addr_in"`
+	Token  string   `json:"token"`
+	Domain string   `json:"domain"`
+}
+
 type Relay struct {
-	Hostname    string   `json:"hostname"`
-	Active      bool     `json:"active"`
-	IPv4        string   `json:"ipv4"`
-	PublicKey   string   `json:"public_key"`
-	Features    []string `json:"features"`
-	SSIPv4      []string `json:"ss_ipv4"`
-	CountryCode string   `json:"country_code"`
-	Country     string   `json:"country"`
-	City        string   `json:"city"`
+	Hostname    string       `json:"hostname"`
+	Active      bool         `json:"active"`
+	IPv4        string       `json:"ipv4"`
+	PublicKey   string       `json:"public_key"`
+	Features    []string     `json:"features"`
+	SSIPv4      []string     `json:"ss_ipv4"`
+	QUIC        *QuicFeature `json:"quic,omitempty"`
+	CountryCode string       `json:"country_code"`
+	Country     string       `json:"country"`
+	City        string       `json:"city"`
 }
 
 // Snapshot is the normalized relay list, as written by relay-info.py --snapshot or refreshed by mvctl.
@@ -43,25 +50,35 @@ type apiLocation struct {
 	Lat     float64 `json:"latitude"`
 }
 
-type apiFeatures []string
+type apiFeatures struct {
+	Names []string
+	QUIC  *QuicFeature
+}
 
 func (f *apiFeatures) UnmarshalJSON(raw []byte) error {
 	switch {
 	case string(raw) == "null":
-		*f = nil
+		*f = apiFeatures{}
 		return nil
 	case len(raw) > 0 && raw[0] == '[':
-		return json.Unmarshal(raw, (*[]string)(f))
+		return json.Unmarshal(raw, &f.Names)
 	case len(raw) > 0 && raw[0] == '{':
 		var features map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &features); err != nil {
 			return err
 		}
-		*f = make(apiFeatures, 0, len(features))
-		for name := range features {
-			*f = append(*f, name)
+		f.Names = make([]string, 0, len(features))
+		for name, value := range features {
+			f.Names = append(f.Names, name)
+			if name == "quic" {
+				var quic QuicFeature
+				if err := json.Unmarshal(value, &quic); err != nil {
+					return fmt.Errorf("quic feature: %w", err)
+				}
+				f.QUIC = &quic
+			}
 		}
-		sort.Strings(*f)
+		sort.Strings(f.Names)
 		return nil
 	default:
 		return fmt.Errorf("unsupported features value %s", raw)
@@ -111,7 +128,7 @@ func normalizeAPI(raw []byte) (*Snapshot, error) {
 		}
 		snap.Relays = append(snap.Relays, Relay{
 			Hostname: x.Hostname, Active: x.Active, IPv4: x.IPv4, PublicKey: x.PubKey,
-			Features: append([]string(nil), x.Features...), SSIPv4: ss,
+			Features: append([]string(nil), x.Features.Names...), SSIPv4: ss, QUIC: x.Features.QUIC,
 			CountryCode: strings.ToUpper(x.Location[:min(2, len(x.Location))]), Country: l.Country, City: l.City,
 		})
 	}
@@ -149,15 +166,22 @@ func (r Relay) hasLWO() bool {
 	return false
 }
 
+func (r Relay) hasQUIC() bool {
+	return r.QUIC != nil && len(r.QUIC.AddrIn) > 0 && r.QUIC.Token != "" && r.QUIC.Domain != ""
+}
+
 func (r Relay) methods() []string {
 	var m []string
 	if r.hasLWO() {
 		m = append(m, "lwo")
 	}
+	if r.hasQUIC() {
+		m = append(m, "quic")
+	}
 	if len(r.SSIPv4) > 0 {
 		m = append(m, "ss")
 	}
-	return append(m, "plain")
+	return append(m, "tcp", "plain")
 }
 
 func (r Relay) cityCode() string {

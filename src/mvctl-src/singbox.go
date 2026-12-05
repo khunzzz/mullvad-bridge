@@ -35,6 +35,11 @@ func buildConfig(s Settings, c Candidate) (map[string]any, error) {
 	case "lwo":
 		// peer is mvctl's own forwarder
 		peerPort = s.LWOListenPort
+	case "quic":
+		if !c.Relay.hasQUIC() {
+			return nil, fmt.Errorf("relay %s has no complete QUIC configuration", c.Relay.Hostname)
+		}
+		peerPort, mtu = s.LWOListenPort, 1280
 	case "ss":
 		if len(c.Relay.SSIPv4) == 0 {
 			return nil, fmt.Errorf("relay %s has no Shadowsocks address", c.Relay.Hostname)
@@ -45,6 +50,8 @@ func buildConfig(s Settings, c Candidate) (map[string]any, error) {
 			"server": c.Relay.SSIPv4[0], "server_port": s.SSPort,
 			"method": "aes-256-gcm", "password": ssPassword,
 		})
+	case "tcp":
+		peerPort, mtu = s.LWOListenPort, 1280
 	case "plain":
 		peerAddr, peerPort = c.Relay.IPv4, s.PlainPort
 	default:
@@ -116,7 +123,11 @@ type Child struct {
 }
 
 func StartChild(bin, conf string) (*Child, error) {
-	cmd := exec.Command(bin, "run", "-c", conf)
+	return StartProcess(bin, "run", "-c", conf)
+}
+
+func StartProcess(bin string, args ...string) (*Child, error) {
+	cmd := exec.Command(bin, args...)
 	c := &Child{cmd: cmd, done: make(chan struct{})}
 	if err := cmd.Start(); err != nil {
 		return nil, err

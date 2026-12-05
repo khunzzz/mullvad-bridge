@@ -21,7 +21,10 @@ type Supervisor struct {
 	clientKey                              []byte
 	settingsPath, snapshotPath, statusPath string
 	configPath, pidPath, singboxPath       string
+	masquePath                             string
 	child                                  *Child
+	masque                                 *Child
+	udptcp                                 *UDPOverTCP
 	lwo                                    *LwoForwarder
 	st                                     Status
 	tried                                  []string
@@ -43,7 +46,7 @@ func (a *App) run() {
 		log.Fatalf("protect %s: %v", settingsPath, err)
 	}
 	s := &Supervisor{settingsPath: settingsPath, snapshotPath: snapshotPath, statusPath: statusPath,
-		configPath: configPath, pidPath: pidPath, singboxPath: singboxPath}
+		configPath: configPath, pidPath: pidPath, singboxPath: singboxPath, masquePath: a.dir + "/masque-forwarder"}
 	if _, err := os.Stat(singboxPath); err != nil {
 		log.Fatalf("sing-box binary not found at %s", singboxPath)
 	}
@@ -199,6 +202,39 @@ func (s *Supervisor) try(c Candidate) (bool, string) {
 		}
 		s.lwo = f
 	}
+	if c.Method == "quic" {
+		if !c.Relay.hasQUIC() {
+			return false, "relay has no complete QUIC configuration"
+		}
+		serverAddr := ""
+		for _, ip := range c.Relay.QUIC.AddrIn {
+			if net.ParseIP(ip).To4() != nil {
+				serverAddr = ip
+				break
+			}
+		}
+		if serverAddr == "" {
+			return false, "relay has no QUIC IPv4 address"
+		}
+		ch, err := StartProcess(s.masquePath,
+			"--target-addr", net.JoinHostPort(c.Relay.IPv4, strconv.Itoa(s.set.PlainPort)),
+			"--server-addr", net.JoinHostPort(serverAddr, strconv.Itoa(s.set.QUICPort)),
+			"--server-hostname", c.Relay.QUIC.Domain,
+			"--bind-addr", net.JoinHostPort(localPeerAddr, strconv.Itoa(s.set.LWOListenPort)),
+			"--mtu", "1380", "--auth", "Bearer "+c.Relay.QUIC.Token)
+		if err != nil {
+			return false, "start masque-forwarder: " + err.Error()
+		}
+		s.masque = ch
+	}
+	if c.Method == "tcp" {
+		f, err := StartUDPOverTCP(net.JoinHostPort(localPeerAddr, strconv.Itoa(s.set.LWOListenPort)),
+			net.JoinHostPort(c.Relay.IPv4, strconv.Itoa(s.set.TCPPort)))
+		if err != nil {
+			return false, "UDP-over-TCP forwarder: " + err.Error()
+		}
+		s.udptcp = f
+	}
 	cfg, err := buildConfig(s.set, c)
 	if err != nil {
 		return false, err.Error()
@@ -222,6 +258,12 @@ func (s *Supervisor) try(c Candidate) (bool, string) {
 		case <-time.After(time.Second):
 		case <-s.hup:
 		}
+		if s.masque != nil && s.masque.Exited() {
+			return false, "masque-forwarder exited: " + s.masque.Err()
+		}
+		if s.udptcp != nil && s.udptcp.Exited() {
+			return false, "UDP-over-TCP forwarder exited: " + s.udptcp.Err()
+		}
 		if ch.Exited() {
 			return false, "sing-box exited: " + ch.Err()
 		}
@@ -244,6 +286,12 @@ func (s *Supervisor) monitor(c Candidate) string {
 		}
 		if s.settingsChanged() {
 			return "settings changed"
+		}
+		if s.masque != nil && s.masque.Exited() {
+			return "masque-forwarder exited: " + s.masque.Err()
+		}
+		if s.udptcp != nil && s.udptcp.Exited() {
+			return "UDP-over-TCP forwarder exited: " + s.udptcp.Err()
 		}
 		if s.child.Exited() {
 			return "sing-box exited: " + s.child.Err()
@@ -288,6 +336,12 @@ func (s *Supervisor) updateExitIP() {
 func (s *Supervisor) stopAll() {
 	s.child.Stop()
 	s.child = nil
+	s.masque.Stop()
+	s.masque = nil
+	if s.udptcp != nil {
+		s.udptcp.Close()
+		s.udptcp = nil
+	}
 	if s.lwo != nil {
 		s.lwo.Close()
 		s.lwo = nil

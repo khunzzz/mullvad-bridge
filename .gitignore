@@ -5,6 +5,10 @@
 /src/mvctl
 /src/lwo-proxy-src/lwo-proxy
 /manual/lwo-proxy
+/masque-forwarder
+/src/masque-forwarder/target/
+__pycache__/
+*.pyc
 *.tmp
 relays-snapshot*.json*
 .relays-snapshot-*

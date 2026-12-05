@@ -89,13 +89,13 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("parsed %+v", s)
 	}
 	d := defaultSettings()
-	if strings.Join(d.Methods, ",") != "lwo,ss,plain" || d.LWOPort != 53 || d.LWOListenPort != 51820 || d.SSPort != 443 || d.PlainPort != 51820 || d.FailThreshold != 3 || len(d.HealthURLs) != 2 {
+	if strings.Join(d.Methods, ",") != "lwo,quic,ss,tcp,plain" || d.LWOPort != 53 || d.LWOListenPort != 51820 || d.SSPort != 443 || d.QUICPort != 443 || d.TCPPort != 5001 || d.PlainPort != 51820 || d.FailThreshold != 3 || len(d.HealthURLs) != 2 {
 		t.Fatalf("defaults %+v", d)
 	}
 	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\n"); err == nil || !strings.Contains(err.Error(), "WG_PRIVATE_KEY") {
 		t.Fatalf("missing private key not reported: %v", err)
 	}
-	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\nWG_PRIVATE_KEY=k\nMETHODS=quic\n"); err == nil {
+	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\nWG_PRIVATE_KEY=k\nMETHODS=udp-tcp\n"); err == nil {
 		t.Fatal("unknown method accepted")
 	}
 	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\nWG_PRIVATE_KEY=k\nSS_PORT=abc\n"); err == nil {
@@ -110,6 +110,8 @@ func TestBuildConfig(t *testing.T) {
 		{Relay: Relay{Hostname: "a", IPv4: "198.51.100.16", PublicKey: "KA", Features: []string{"lwo"}}, Method: "lwo"},
 		{Relay: Relay{Hostname: "b", IPv4: "198.51.100.17", PublicKey: "KB", SSIPv4: []string{"198.51.100.18"}}, Method: "ss"},
 		{Relay: Relay{Hostname: "c", IPv4: "198.51.100.19", PublicKey: "KC"}, Method: "plain"},
+		{Relay: Relay{Hostname: "d", IPv4: "198.51.100.20", PublicKey: "KD", QUIC: &QuicFeature{AddrIn: []string{"198.51.100.21"}, Token: "token", Domain: "d.example.invalid"}}, Method: "quic"},
+		{Relay: Relay{Hostname: "e", IPv4: "198.51.100.22", PublicKey: "KE"}, Method: "tcp"},
 	} {
 		cfg, err := buildConfig(s, c)
 		if err != nil {
@@ -137,6 +139,10 @@ func TestBuildConfig(t *testing.T) {
 			if peer["address"] != "198.51.100.19" || peer["port"] != float64(51820) || ep["detour"] != nil {
 				t.Fatalf("plain: %s", b)
 			}
+		case "quic", "tcp":
+			if peer["address"] != "127.0.0.1" || peer["port"] != float64(51820) || ep["detour"] != nil || ep["mtu"] != float64(1280) {
+				t.Fatalf("%s: %s", c.Method, b)
+			}
 		}
 		dns := m["dns"].(map[string]any)["servers"].([]any)[0].(map[string]any)
 		if dns["server"] != "10.64.0.1" || dns["detour"] != tunnelTag {
@@ -149,6 +155,9 @@ func TestBuildConfig(t *testing.T) {
 	}
 	if _, err := buildConfig(s, Candidate{Relay: Relay{Hostname: "x", IPv4: "198.51.100.1"}, Method: "ss"}); err == nil {
 		t.Fatal("ss without address accepted")
+	}
+	if _, err := buildConfig(s, Candidate{Relay: Relay{Hostname: "x", IPv4: "198.51.100.1"}, Method: "quic"}); err == nil {
+		t.Fatal("quic without metadata accepted")
 	}
 }
 
@@ -227,9 +236,17 @@ func TestAPIFeatures(t *testing.T) {
 		if err := json.Unmarshal([]byte(test.raw), &features); err != nil {
 			t.Fatalf("Unmarshal(%s): %v", test.raw, err)
 		}
-		if got := strings.Join(features, ","); got != test.want {
+		if got := strings.Join(features.Names, ","); got != test.want {
 			t.Fatalf("Unmarshal(%s) = %q, want %q", test.raw, got, test.want)
 		}
+	}
+	var features apiFeatures
+	raw := `{"quic":{"addr_in":["192.0.2.1"],"token":"public-token","domain":"de-ber-demo-001.example.invalid"}}`
+	if err := json.Unmarshal([]byte(raw), &features); err != nil {
+		t.Fatal(err)
+	}
+	if features.QUIC == nil || features.QUIC.Token != "public-token" || features.QUIC.Domain != "de-ber-demo-001.example.invalid" || len(features.QUIC.AddrIn) != 1 {
+		t.Fatalf("QUIC metadata = %+v", features.QUIC)
 	}
 	for _, raw := range []string{`42`, `[1]`} {
 		var features apiFeatures
@@ -242,7 +259,7 @@ func TestAPIFeatures(t *testing.T) {
 func TestNormalizeAPIFeatureFormats(t *testing.T) {
 	relays := make([]map[string]any, 50)
 	for i := range relays {
-		features := any(map[string]any{"lwo": map[string]any{}, "daita": map[string]any{}})
+		features := any(map[string]any{"lwo": map[string]any{}, "daita": map[string]any{}, "quic": map[string]any{"addr_in": []string{"192.0.2.2"}, "token": "token", "domain": "de-ber-demo-001.example.invalid"}})
 		if i == 1 {
 			features = []string{"lwo", "quic"}
 		} else if i == 2 {
@@ -267,8 +284,11 @@ func TestNormalizeAPIFeatureFormats(t *testing.T) {
 	if len(snap.Relays) != 50 {
 		t.Fatalf("normalized %d relays", len(snap.Relays))
 	}
-	if got := strings.Join(snap.Relays[0].Features, ","); got != "daita,lwo" {
+	if got := strings.Join(snap.Relays[0].Features, ","); got != "daita,lwo,quic" {
 		t.Fatalf("object features = %q", got)
+	}
+	if !snap.Relays[0].hasQUIC() || snap.Relays[0].QUIC.Token != "token" {
+		t.Fatalf("normalized QUIC = %+v", snap.Relays[0].QUIC)
 	}
 	if got := strings.Join(snap.Relays[1].Features, ","); got != "lwo,quic" {
 		t.Fatalf("array features = %q", got)

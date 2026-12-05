@@ -4,12 +4,12 @@
 // with reproducible obfuscation:
 //
 //	location (country / city / server) -> candidate relays
-//	each relay: try LWO (port 53), then Shadowsocks (port 443), then plain WireGuard
-//	first candidate whose tunnel answers an in-tunnel HTTP check wins
+//	each relay: try LWO (UDP 53), QUIC/MASQUE (UDP 443), Shadowsocks (UDP 443),
+//	UDP-over-TCP (TCP 5001), then plain WireGuard; the first answering candidate wins
 //	the winner is re-checked periodically; when it stops answering, the next candidate is used
 //
 // mvctl generates the sing-box config for one candidate at a time, runs sing-box as a child
-// process, and (for LWO) runs the obfuscating UDP forwarder itself.
+// process, runs the obfuscating UDP forwarder for LWO itself, and supervises masque-forwarder for QUIC.
 package main
 
 import (
@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "1.2.0"
+const version = "2.1.0"
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)

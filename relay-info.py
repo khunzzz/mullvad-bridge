@@ -38,11 +38,18 @@ def normalize(raw):
     for x in wg["relays"]:
         l = loc.get(x.get("location"), {})
         ss = [a for a in (x.get("shadowsocks_extra_addr_in") or []) if ":" not in a]
+        raw_features = x.get("features") or {}
+        if isinstance(raw_features, dict):
+            features = sorted(raw_features)
+            quic = raw_features.get("quic")
+        else:
+            features = sorted(raw_features)
+            quic = None
         relays.append({
             "hostname": x["hostname"], "active": bool(x.get("active")),
             "ipv4": x.get("ipv4_addr_in"), "ipv6": x.get("ipv6_addr_in"),
-            "public_key": x.get("public_key"), "features": sorted(x.get("features") or []),
-            "ss_ipv4": ss,
+            "public_key": x.get("public_key"), "features": features,
+            "ss_ipv4": ss, "quic": quic,
             "country_code": (x.get("location") or "")[:2].upper(), "country": l.get("country"), "city": l.get("city"),
         })
     return {"_source": API, "_fetched": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -77,7 +84,7 @@ def show(r, data):
     ss_line = (f"dedicated IPv4: {', '.join(r['ss_ipv4'][:4])} (any port; use 443); "
                if r["ss_ipv4"] else "no dedicated IPv4; ")
     print(f"  Shadowsocks       {ss_line}entry IP on UDP {ranges(data['shadowsocks_port_ranges'])}")
-    print(f"  (QUIC obfuscation: {'supported by the relay, but app-only' if 'quic' in r['features'] else 'not supported'})")
+    print(f"  QUIC/MASQUE        {'supported on UDP 443' if r.get('quic') else 'not supported'}")
     print()
     if has_lwo_v1(r):
         print("lwo-proxy.conf:")
@@ -90,6 +97,15 @@ def show(r, data):
         print(f'  "server": "{r["ss_ipv4"][0]}", "server_port": 443')
         print(f'  "method": "aes-256-gcm", "password": "mullvad"   (fixed values)')
         print()
+    if r.get("quic"):
+        q = r["quic"]
+        server = next((a for a in q.get("addr_in", []) if ":" not in a), None)
+        if server:
+            print("masque-forwarder:")
+            print(f'  --server-addr {server}:443 --server-hostname {q["domain"]} \\')
+            print(f'  --target-addr {r["ipv4"]}:51820 --bind-addr 127.0.0.1:51820 \\')
+            print(f'  --auth "Bearer {q["token"]}"')
+            print()
 
 
 def listing(data, cc=None):

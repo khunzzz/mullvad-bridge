@@ -20,6 +20,8 @@ type Settings struct {
 	LWOPort        int
 	LWOListenPort  int
 	SSPort         int
+	QUICPort       int
+	TCPPort        int
 	PlainPort      int
 	ConnectTimeout time.Duration
 	CheckInterval  time.Duration
@@ -32,12 +34,14 @@ const defaultHealthGateway = "http://10.64.0.1/"
 
 func defaultSettings() Settings {
 	return Settings{
-		Methods:        []string{"lwo", "ss", "plain"},
+		Methods:        []string{"lwo", "quic", "ss", "tcp", "plain"},
 		MaxRelays:      8,
 		SocksAddr:      "127.0.0.1:1081",
 		LWOPort:        53,
 		LWOListenPort:  51820,
 		SSPort:         443,
+		QUICPort:       443,
+		TCPPort:        5001,
 		PlainPort:      51820,
 		ConnectTimeout: 15 * time.Second,
 		CheckInterval:  30 * time.Second,
@@ -74,11 +78,11 @@ func parseSettings(raw string) (Settings, error) {
 		for _, m := range strings.Split(v, ",") {
 			m = strings.ToLower(strings.TrimSpace(m))
 			switch m {
-			case "lwo", "ss", "plain":
+			case "lwo", "quic", "ss", "tcp", "plain":
 				methods = append(methods, m)
 			case "":
 			default:
-				return s, fmt.Errorf("METHODS: unknown method %q (lwo, ss, plain)", m)
+				return s, fmt.Errorf("METHODS: unknown method %q (lwo, quic, ss, tcp, plain)", m)
 			}
 		}
 		if len(methods) > 0 {
@@ -93,7 +97,7 @@ func parseSettings(raw string) (Settings, error) {
 	if v, ok := get("SOCKS_ADDR"); ok && v != "" {
 		s.SocksAddr = v
 	}
-	for k, dst := range map[string]*int{"LWO_PORT": &s.LWOPort, "SS_PORT": &s.SSPort, "PLAIN_PORT": &s.PlainPort, "LWO_LISTEN_PORT": &s.LWOListenPort} {
+	for k, dst := range map[string]*int{"LWO_PORT": &s.LWOPort, "SS_PORT": &s.SSPort, "QUIC_PORT": &s.QUICPort, "TCP_PORT": &s.TCPPort, "PLAIN_PORT": &s.PlainPort, "LWO_LISTEN_PORT": &s.LWOListenPort} {
 		if v, ok := get(k); ok {
 			if *dst, err = strconv.Atoi(v); err != nil || *dst < 1 || *dst > 65535 {
 				return s, fmt.Errorf("%s: %q is not a port", k, v)

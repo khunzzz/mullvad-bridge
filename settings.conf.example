@@ -14,7 +14,7 @@ LOCATION=se
 
 # Obfuscation methods tried on each relay, in this order: lwo (UDP 53), ss (UDP 443),
 # plain (bare WireGuard, only if nothing blocks it).
-METHODS=lwo,ss,plain
+METHODS=lwo,quic,ss,tcp,plain
 
 # How many relays of the location take part in one round (they are shuffled every round).
 MAX_RELAYS=8
@@ -29,5 +29,7 @@ FAIL_THRESHOLD=3
 # listens on 51820 (for example a WireGuard server on the router).
 LWO_PORT=53
 SS_PORT=443
+QUIC_PORT=443
+TCP_PORT=5001
 PLAIN_PORT=51820
 LWO_LISTEN_PORT=51820

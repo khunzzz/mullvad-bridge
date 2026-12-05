@@ -1,0 +1,21 @@
+[package]
+name = "masque-forwarder"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.97"
+license = "GPL-3.0-or-later"
+description = "Local UDP to Mullvad MASQUE/HTTP3 forwarder"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+log = "0.4"
+mullvad-masque-proxy = { git = "https://github.com/mullvad/mullvadvpn-app", rev = "c1d8b33dc849d90e639d85f24daf47b39e21956a" }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

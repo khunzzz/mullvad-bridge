@@ -127,8 +127,8 @@ func (a *App) listLocations(cc string) {
 		return
 	}
 	type agg struct {
-		name           string
-		lwo, ss, plain int
+		name                      string
+		lwo, quic, ss, tcp, plain int
 	}
 	m := map[string]*agg{}
 	for _, r := range snap.Relays {
@@ -140,14 +140,17 @@ func (a *App) listLocations(cc string) {
 			x = &agg{name: r.Country}
 			m[r.CountryCode] = x
 		}
-		switch {
-		case r.hasLWO() && len(r.SSIPv4) > 0:
+		if r.hasLWO() {
 			x.lwo++
-		case r.hasLWO() || len(r.SSIPv4) > 0:
-			x.ss++
-		default:
-			x.plain++
 		}
+		if r.hasQUIC() {
+			x.quic++
+		}
+		if len(r.SSIPv4) > 0 {
+			x.ss++
+		}
+		x.tcp++
+		x.plain++
 	}
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -159,10 +162,10 @@ func (a *App) listLocations(cc string) {
 		}
 		return keys[i] < keys[j]
 	})
-	fmt.Println("cc  country           relays  both / one method / plain only")
+	fmt.Println("cc  country           relays  lwo / quic / ss / tcp / plain")
 	for _, k := range keys {
 		x := m[k]
-		fmt.Printf("%-4s%-18s%-9d%d / %d / %d\n", k, x.name, x.lwo+x.ss+x.plain, x.lwo, x.ss, x.plain)
+		fmt.Printf("%-4s%-18s%-9d%d / %d / %d / %d / %d\n", k, x.name, x.plain, x.lwo, x.quic, x.ss, x.tcp, x.plain)
 	}
 }
 

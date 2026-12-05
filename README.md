@@ -5,17 +5,19 @@
 SOCKS5 `127.0.0.1:1081`: списки секции `mullvad` уходят в интернет с IP Mullvad.
 
 ```
-Podkop (секция mullvad) → socks5://127.0.0.1:1081 → sing-box: WireGuard → LWO или Shadowsocks → релей Mullvad
+Podkop (секция mullvad) → socks5://127.0.0.1:1081 → sing-box: WireGuard → LWO, QUIC/MASQUE, Shadowsocks или UDP-over-TCP → релей Mullvad
 ```
 
 ## Что так же, как в приложении, а что нет
 
 - Выбор страны, города или сервера: `mvctl set de`, `mvctl set se-sto`, `mvctl set se-sto-demo-009`.
-- Автоматический подбор: релеи выбранной локации перебираются по кругу, на каждом сначала LWO
-  (UDP 53), затем Shadowsocks (UDP 443), затем обычный WireGuard (UDP 51820). Первый ответивший
-  остаётся; после неудачи этот релей и метод временно получают более низкий приоритет.
-- Нет QUIC и UDP-over-TCP: они существуют только внутри приложения Mullvad. Поэтому возможны
-  серверы, где телефон подключается, а роутер нет. Тогда другая локация или другой релей.
+- Автоматический подбор: релеи выбранной локации перебираются по кругу, методы по умолчанию —
+  LWO (UDP 53), QUIC/MASQUE (UDP 443), Shadowsocks (UDP 443), UDP-over-TCP (TCP 5001), затем
+  обычный WireGuard (UDP 51820). Первый ответивший остаётся; после неудачи этот релей и метод
+  получают более низкий приоритет.
+- QUIC реализован через официальный MASQUE/HTTP3-клиент Mullvad (UDP 443). UDP-over-TCP
+  кадрируется совместимым с клиентом Mullvad способом (TCP 5001, можно выбрать 80 или 443).
+  Если конкретный метод или сервер недоступен, `mvctl` переходит к следующему.
 - Нет kill switch, DAITA, multihop, split tunneling и IPv6 внутри туннеля: через Mullvad идёт
   только то, что привязано к секции Podkop.
 
@@ -28,14 +30,14 @@ cp settings.conf.example settings.conf
 R=<IP роутера>
 ssh root@$R 'mkdir -p /opt/mullvad-bridge'
 python3 relay-info.py --snapshot relays-snapshot.json || exit 1
-scp sing-box mvctl settings.conf relays-snapshot.json mullvad-bridge.init root@$R:/opt/mullvad-bridge/
+scp sing-box mvctl masque-forwarder settings.conf relays-snapshot.json mullvad-bridge.init root@$R:/opt/mullvad-bridge/
 ```
 
 2. На роутере привязать его к аккаунту одной командой. Номер счёта вводится как в приложении,
    с пробелами или без:
 
 ```sh
-cd /opt/mullvad-bridge && chmod +x sing-box mvctl
+cd /opt/mullvad-bridge && chmod +x sing-box mvctl masque-forwarder
 ./mvctl register 1234 5678 9012 3456
 ```
 
@@ -116,11 +118,12 @@ mvctl import '<JSON>'             # завершить привязку, нач�
 ## Настройки (`settings.conf`)
 
 - `LOCATION` — страна, город или сервер.
-- `METHODS` — порядок методов; по умолчанию `lwo,ss,plain`. `plain` — голый WireGuard, он стоит
-  последним: его можно убрать, если провайдер блокирует незамаскированный WireGuard.
+- `METHODS` — порядок методов; по умолчанию `lwo,quic,ss,tcp,plain`. `tcp` — WireGuard через
+  UDP-over-TCP; `plain` — голый WireGuard. Он стоит последним и может быть убран из списка.
 - `MAX_RELAYS` — сколько релеев локации в одном круге.
 - `CONNECT_TIMEOUT`, `CHECK_INTERVAL`, `FAIL_THRESHOLD` — секунды.
-- `LWO_PORT=53`, `SS_PORT=443`, `PLAIN_PORT=51820` — порты на стороне релея.
+- `LWO_PORT=53`, `QUIC_PORT=443`, `SS_PORT=443`, `TCP_PORT=5001`, `PLAIN_PORT=51820` — порты
+  на стороне релея. Для UDP-over-TCP также доступны 80 и 443.
 - `LWO_LISTEN_PORT=51820` — локальный UDP-порт роутера для LWO. Смени, если он занят (например,
   на роутере поднят свой WireGuard-сервер на 51820).
 
@@ -141,8 +144,10 @@ mvctl import '<JSON>'             # завершить привязку, нач�
   содержит LWO-переходник. Исходники в `src/mvctl-src`.
 - `sing-box` — 1.14.7, linux/arm64, теги `with_gvisor,with_wireguard,with_utls`, UPX, 8.7 МБ.
   Не трогает `/usr/bin/sing-box` и podkop-engine.
+- `masque-forwarder` — локальный UDP → MASQUE/HTTP3 для QUIC, собран из официального
+  `mullvad-masque-proxy` Mullvad 2026.6 (зафиксированный commit `c1d8b33`). TLS key log отключён.
 - `relays-snapshot.json` — локальный файл, создаваемый при установке;
-  `mvctl` обновляет его сам.
+  `mvctl` обновляет его сам, включая параметры QUIC из текущего API.
 - `relay-info.py` — то же самое для ПК: ключи и адреса конкретного релея.
 - `manual/` — ручной режим без менеджера: `lwo-proxy`, два шаблона конфига sing-box, procd-скрипты.
   Нужен, только если хочется зафиксировать один релей и один метод.
@@ -157,31 +162,29 @@ mvctl import '<JSON>'             # завершить привязку, нач�
   и так шифрует WireGuard.
 - Shadowsocks — их же способ «WireGuard over Shadowsocks» (`tunnel-obfuscation/src/shadowsocks.rs`):
   `aes-256-gcm` с фиксированным паролем на выделенном адресе релея, порт 443.
-- WireGuard-ключ и адрес — из генератора Mullvad, туннель настоящий, exit IP — Mullvad.
+- WireGuard-ключ и адрес регистрируются через официальный API Mullvad, туннель настоящий,
+  exit IP — Mullvad.
 - DNS: домены секции резолвит DNS-сервер внутри туннеля.
 
 ## Что проверено, а что нет
 
-Проверено на amd64-сборках с теми же исходниками, релеи Mullvad эмулируются:
+Проверено:
 
-- Юнит-тесты `mvctl` и `lwo-proxy` (`go test`); тесты LWO повторяют тесты из исходника Mullvad.
-- Менеджер end-to-end на трёх фальшивых релеях (живой LWO, живой Shadowsocks, мёртвый): мёртвый
-  пропускается, подключение за 14 с; после убийства пути подключенного релея переезд на другой
-  за 33–39 с (на тестовых интервалах); `mvctl set` переподключает за 2 с; при остановке за собой
-  sing-box прибирает.
-- Привязка к аккаунту: `register`, `devices`, `unregister`, `import` прогнаны на фальшивом API,
-  повторяющем запросы приложения (по его исходникам), и на настоящем API с неверным номером:
-  ответ `Bad account number (HTTP 400 INVALID_ACCOUNT)` показывается как есть.
-- Оба метода по отдельности: SOCKS → WireGuard → обфускация → эмуляция релея → интернет,
-  ~23 МБ/с, DNS внутри туннеля.
+- Юнит-тесты `mvctl`, UDP-over-TCP и `lwo-proxy`, включая `go test -race`; `go vet` для Go-кода.
+- `cargo test`, `cargo fmt --check` и `cargo clippy -D warnings` для MASQUE-переходника.
+- На Xiaomi AX3000T (OpenWrt, ARM64) с настоящими релеями Mullvad: LWO, Shadowsocks,
+  QUIC/MASQUE и UDP-over-TCP на порту 5001. Для каждого метода `mvctl check` подтверждает настоящий
+  Mullvad exit IP и работает DNS внутри туннеля.
+- При принудительной остановке MASQUE-процесса `mvctl` автоматически поднял Shadowsocks на том же
+  релее примерно за 6 секунд.
+- Ограничение памяти проверено одиночной и тремя параллельными загрузками; OOM не повторялся,
+  прежнее соединение проработало без переключений более 18 часов.
 
 Не проверено:
 
-- Настоящие релеи Mullvad: аккаунта у меня нет. LWO следует из открытого кода их клиента,
-  Shadowsocks — из кода и интеропа с shadowsocks-rust.
-- Успешная привязка ключа к настоящему аккаунту по той же причине.
-- Проход через ТСПУ твоего провайдера — это покажет только запуск у тебя.
-- ARM64-бинари собраны и проходят `upx -t`, но запускались только их amd64-близнецы.
+- Длительная работа версии 2.1 во всех странах и у всех провайдеров.
+- UDP-over-TCP на портах 80 и 443; проверенный и используемый по умолчанию порт — 5001.
+- DAITA, multihop, split tunneling, kill switch и IPv6 внутри туннеля.
 
 ## Пересборка
 
@@ -189,6 +192,11 @@ mvctl import '<JSON>'             # завершить привязку, нач�
 # mvctl и lwo-proxy
 cd src/mvctl-src && go test ./... \
   && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ../mvctl .
+
+# masque-forwarder (нужен кросс-компилятор aarch64-linux-musl-gcc или Zig cc)
+cd src/masque-forwarder
+cargo test --locked --release
+cargo build --locked --release --target aarch64-unknown-linux-musl
 
 # sing-box
 git clone --depth 1 --branch v1.14.7 https://github.com/SagerNet/sing-box && cd sing-box
@@ -204,6 +212,8 @@ upx --best --lzma sing-box
 
 - Mullvad в заблокированных локациях: https://mullvad.net/help/connecting-to-mullvad-vpn-from-restrictive-locations
 - Обфускация в клиенте Mullvad: https://github.com/mullvad/mullvadvpn-app/tree/main/tunnel-obfuscation
+- MASQUE/QUIC, стабильная ревизия 2026.6: https://github.com/mullvad/mullvadvpn-app/tree/c1d8b33dc849d90e639d85f24daf47b39e21956a/mullvad-masque-proxy
+- UDP-over-TCP и формат кадров: https://github.com/mullvad/udp-over-tcp
 - Список релеев: https://api.mullvad.net/app/v1/relays
 - Podkop, секции: https://podkop.net/docs/sections/
 - sing-box, WireGuard endpoint: https://sing-box.sagernet.org/configuration/endpoint/wireguard/

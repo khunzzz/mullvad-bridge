@@ -1,0 +1,42 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.22.x
+      - name: Test mvctl
+        working-directory: src/mvctl-src
+        run: |
+          go test ./...
+          go vet ./...
+      - name: Test LWO proxy
+        working-directory: src/lwo-proxy-src
+        run: |
+          go test ./...
+          go vet ./...
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test MASQUE forwarder
+        working-directory: src/masque-forwarder
+        run: cargo test --locked --release
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check relay tools
+        run: python3 -m py_compile relay-info.py
