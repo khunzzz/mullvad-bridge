@@ -370,6 +370,10 @@ The project does not claim identical behavior across every country, relay, or IS
 - [Podkop sections](https://podkop.net/docs/sections/)
 - [sing-box WireGuard endpoint](https://sing-box.sagernet.org/configuration/endpoint/wireguard/)
 
+## Roadmap
+
+Planned improvements and their memory budgets are documented in [ROADMAP.md](ROADMAP.md). The roadmap is a prioritization guide, not a list of implemented features.
+
 ## License
 
 GPL-3.0-or-later. See [LICENSE.md](LICENSE.md).
