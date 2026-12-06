@@ -101,6 +101,13 @@ func TestSettings(t *testing.T) {
 	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\nWG_PRIVATE_KEY=k\nSS_PORT=abc\n"); err == nil {
 		t.Fatal("bad port accepted")
 	}
+	parsed, err := parseSettings("WG_ADDRESS=198.51.100.10\nWG_PRIVATE_KEY=k\nMTU=1380\n")
+	if err != nil || parsed.MTU != 1380 {
+		t.Fatalf("MTU override: %+v, %v", parsed.MTU, err)
+	}
+	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\nWG_PRIVATE_KEY=k\nMTU=100\n"); err == nil {
+		t.Fatal("invalid MTU accepted")
+	}
 }
 
 func TestBuildConfig(t *testing.T) {
@@ -158,6 +165,14 @@ func TestBuildConfig(t *testing.T) {
 	}
 	if _, err := buildConfig(s, Candidate{Relay: Relay{Hostname: "x", IPv4: "198.51.100.1"}, Method: "quic"}); err == nil {
 		t.Fatal("quic without metadata accepted")
+	}
+	s.MTU = 1400
+	cfg, err := buildConfig(s, Candidate{Relay: Relay{Hostname: "plain", IPv4: "192.0.2.1", PublicKey: "key"}, Method: "plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg["endpoints"].([]any)[0].(map[string]any)["mtu"] != 1400 {
+		t.Fatalf("MTU override not applied: %+v", cfg)
 	}
 }
 
@@ -363,6 +378,28 @@ func TestRecordLatency(t *testing.T) {
 	if s.lastRTT != 50*time.Millisecond {
 		t.Fatalf("last RTT = %s", s.lastRTT)
 	}
+}
+
+func TestHealthClientReuse(t *testing.T) {
+	var client HealthClient
+	s := defaultSettings()
+	first := client.get(s)
+	if first != client.get(s) {
+		t.Fatal("health client was not reused")
+	}
+	client.Close()
+	if client.client != nil || client.transport != nil || client.addr != "" {
+		t.Fatal("health client was not reset")
+	}
+	second := client.get(s)
+	if first == second {
+		t.Fatal("closed health client was reused")
+	}
+	s.SocksAddr = "127.0.0.1:1082"
+	if third := client.get(s); third == second {
+		t.Fatal("health client was not recreated after address change")
+	}
+	client.Close()
 }
 
 func TestWriteFileAtomicPermissions(t *testing.T) {

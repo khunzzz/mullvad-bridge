@@ -15,6 +15,7 @@ type Settings struct {
 	WGPrivateKey     string
 	Location         string
 	Methods          []string
+	MTU              int
 	MaxRelays        int
 	SocksAddr        string
 	LWOPort          int
@@ -89,6 +90,11 @@ func parseSettings(raw string) (Settings, error) {
 		}
 		if len(methods) > 0 {
 			s.Methods = methods
+		}
+	}
+	if v, ok := get("MTU"); ok {
+		if s.MTU, err = strconv.Atoi(v); err != nil || s.MTU < 0 || s.MTU > 1500 || (s.MTU > 0 && s.MTU < 576) {
+			return s, fmt.Errorf("MTU: %q must be 0 or between 576 and 1500", v)
 		}
 	}
 	if v, ok := get("MAX_RELAYS"); ok {

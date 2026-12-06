@@ -16,8 +16,11 @@ LOCATION=se
 # plain (bare WireGuard, only if nothing blocks it).
 METHODS=lwo,quic,ss,tcp,plain
 
+# MTU override; 0 keeps the safe per-method defaults.
+MTU=0
+
 # How many relays of the location take part in one round (they are shuffled every round).
-MAX_RELAYS=8
+MAX_RELAYS=4
 
 # Seconds: how long to wait for a tunnel per candidate; how often a connected tunnel is
 # checked; how many failed checks in a row count as "lost" (then the next relay is used).
@@ -25,8 +28,8 @@ CONNECT_TIMEOUT=15
 CHECK_INTERVAL=30
 FAIL_THRESHOLD=3
 
-# Re-evaluate other relays and methods every 6 hours; 0 disables periodic reselection.
-RESELECT_INTERVAL=21600
+# Re-evaluate other relays and methods once a day; 0 disables periodic reselection.
+RESELECT_INTERVAL=86400
 
 # Ports. LWO_LISTEN_PORT is a local UDP port of the router: change it if something already
 # listens on 51820 (for example a WireGuard server on the router).

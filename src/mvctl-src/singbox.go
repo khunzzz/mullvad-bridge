@@ -58,6 +58,9 @@ func buildConfig(s Settings, c Candidate) (map[string]any, error) {
 		return nil, fmt.Errorf("unknown method %q", c.Method)
 	}
 
+	if s.MTU > 0 {
+		mtu = s.MTU
+	}
 	peer := map[string]any{
 		"address": peerAddr, "port": peerPort, "public_key": c.Relay.PublicKey,
 		"allowed_ips": []string{"0.0.0.0/0", "::/0"}, "persistent_keepalive_interval": 25,

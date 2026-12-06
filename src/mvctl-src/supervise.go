@@ -37,6 +37,7 @@ type Supervisor struct {
 	probeRTT                               time.Duration
 	explore                                bool
 	connectedAt                            time.Time
+	health                                 HealthClient
 }
 
 func (a *App) run() {
@@ -340,7 +341,7 @@ func (s *Supervisor) try(c Candidate) (bool, string) {
 			return false, "sing-box exited: " + ch.Err()
 		}
 		started := time.Now()
-		if ok, detail, _ := probe(s.set); ok {
+		if ok, detail, _ := s.health.probe(s.set); ok {
 			s.probeRTT = time.Since(started)
 			return true, detail
 		} else {
@@ -378,7 +379,7 @@ func (s *Supervisor) monitor(c Candidate) string {
 			s.refresh()
 		}
 		started := time.Now()
-		ok, detail, _ := probe(s.set)
+		ok, detail, _ := s.health.probe(s.set)
 		if ok {
 			s.recordLatency(c, time.Since(started))
 			fails = 0
@@ -408,13 +409,14 @@ func (s *Supervisor) refresh() {
 }
 
 func (s *Supervisor) updateExitIP() {
-	if ip := exitIP(s.set); ip != "" && ip != s.st.ExitIP {
+	if ip := s.health.exitIP(s.set); ip != "" && ip != s.st.ExitIP {
 		s.st.ExitIP = ip
 		s.setState(s.st.State, s.st.LastError)
 	}
 }
 
 func (s *Supervisor) stopAll() {
+	s.health.Close()
 	s.child.Stop()
 	s.child = nil
 	s.masque.Stop()

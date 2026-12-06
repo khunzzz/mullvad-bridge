@@ -143,7 +143,7 @@ service podkop restart
 
 Replace `russia_inside` with the lists required by your configuration. Custom domains and subnets can be added with `user_domains` and `user_subnets`.
 
-Podkop applies the first matching rule. If an earlier section already contains the same lists, place `mullvad` before it or remove the duplicates. Otherwise, that traffic will not reach this bridge.
+Podkop applies the first matching rule. If an earlier section already contains the same lists, place `mullvad` before it or remove the duplicates. Otherwise, that traffic will not reach this bridge. Unused duplicate sections can be removed to reduce memory usage and configuration load.
 
 ## Transport selection
 
@@ -166,7 +166,7 @@ Selection considers:
 1. **Transport masking.** LWO and QUIC are preferred over TCP-based and unobfuscated methods.
 2. **Reliability.** Repeated failures lower a relay/method pair's priority. Configuration changes and scheduled reselection are not counted as network failures.
 3. **Latency.** Successful probes update an exponentially weighted moving average of RTT. A transport-specific masking penalty is included, so the fastest connection is not always selected at the expense of masking.
-4. **Periodic exploration.** Every six hours, unmeasured candidates are considered first. This prevents a permanently pinned relay without causing frequent reconnections.
+4. **Periodic exploration.** Once a day, unmeasured candidates are considered first. This prevents a permanently pinned relay without causing frequent reconnections.
 
 RTT is a latency metric, not a bandwidth benchmark. It does not guarantee higher throughput.
 
@@ -182,12 +182,13 @@ No transport can be guaranteed undetectable by an ISP or a particular deep packe
 | `WG_PRIVATE_KEY` | `REPLACE_PRIVATE_KEY` | Router's private WireGuard key |
 | `LOCATION` | `se` | Country, city, or relay hostname |
 | `METHODS` | `lwo,quic,ss,tcp,plain` | Ordered transport list |
-| `MAX_RELAYS` | `8` | Maximum relays considered per round |
+| `MAX_RELAYS` | `4` | Maximum relays considered per round |
 | `SOCKS_ADDR` | `127.0.0.1:1081` | Local proxy listener |
 | `CONNECT_TIMEOUT` | `15` | Seconds allowed per candidate |
 | `CHECK_INTERVAL` | `30` | Seconds between health checks |
 | `FAIL_THRESHOLD` | `3` | Consecutive failures before reconnecting |
-| `RESELECT_INTERVAL` | `21600` | Scheduled re-evaluation interval in seconds; `0` disables it |
+| `RESELECT_INTERVAL` | `86400` | Scheduled re-evaluation interval in seconds; `0` disables it |
+| `MTU` | `0` | Optional MTU override; `0` keeps the safe per-method defaults |
 | `LWO_PORT` | `53` | Remote LWO UDP port |
 | `LWO_LISTEN_PORT` | `51820` | Local UDP port used by LWO, QUIC, and UDP-over-TCP forwarders |
 | `QUIC_PORT` | `443` | Remote QUIC UDP port |
@@ -196,7 +197,7 @@ No transport can be guaranteed undetectable by an ISP or a particular deep packe
 | `PLAIN_PORT` | `51820` | Remote plain WireGuard UDP port |
 | `HEALTH_URLS` | Mullvad check and gateway | Comma-separated in-tunnel health endpoints |
 
-The init script sets `GOGC=25` and `GOMEMLIMIT=48MiB` for the Go processes. These are soft runtime limits, not operating-system cgroups.
+The init script sets `GOGC=50` and `GOMEMLIMIT=48MiB` for the Go processes. These are soft runtime limits, not operating-system cgroups. Health checks reuse an HTTP client and keep-alive connections, which are closed before a transport change.
 
 ## Operations
 

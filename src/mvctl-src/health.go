@@ -5,15 +5,60 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
 )
+
+type HealthClient struct {
+	addr      string
+	client    *http.Client
+	transport *http.Transport
+}
+
+func (c *HealthClient) get(s Settings) *http.Client {
+	if c.client != nil && c.addr == s.SocksAddr {
+		return c.client
+	}
+	c.Close()
+	px := &url.URL{Scheme: "http", Host: s.SocksAddr}
+	c.transport = &http.Transport{
+		Proxy: http.ProxyURL(px), TLSHandshakeTimeout: 5 * time.Second,
+		ResponseHeaderTimeout: 7 * time.Second, MaxIdleConns: 1,
+		MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute,
+	}
+	c.client = &http.Client{Transport: c.transport, Timeout: 8 * time.Second}
+	c.addr = s.SocksAddr
+	return c.client
+}
+
+func (c *HealthClient) Close() {
+	if c.transport != nil {
+		c.transport.CloseIdleConnections()
+	}
+	c.addr = ""
+	c.client = nil
+	c.transport = nil
+}
+
+func (c *HealthClient) probe(s Settings) (bool, string, string) {
+	return probeWithClient(c.get(s), s)
+}
+
+func (c *HealthClient) exitIP(s Settings) string {
+	return exitIPWithClient(c.get(s))
+}
 
 // probe answers "does the tunnel carry traffic and DNS right now?" with HTTP requests sent
 // through the bridge's mixed inbound (used as an HTTP proxy). An answer from Mullvad's
 // connectivity check, or from the tunnel gateway, means the WireGuard handshake succeeded.
-func probe(s Settings) (ok bool, detail, exitIP string) {
-	cl, done := proxyClient(s.SocksAddr)
-	defer done()
+func probe(s Settings) (bool, string, string) {
+	var client HealthClient
+	defer client.Close()
+	return client.probe(s)
+}
+
+func probeWithClient(cl *http.Client, s Settings) (ok bool, detail, exitIP string) {
 	var last string
 	for _, u := range s.HealthURLs {
 		resp, err := cl.Get(u)
@@ -52,8 +97,12 @@ func parseExitIP(body []byte) string {
 }
 
 func exitIP(s Settings) string {
-	cl, done := proxyClient(s.SocksAddr)
-	defer done()
+	var client HealthClient
+	defer client.Close()
+	return client.exitIP(s)
+}
+
+func exitIPWithClient(cl *http.Client) string {
 	resp, err := cl.Get("https://am.i.mullvad.net/json")
 	if err != nil {
 		return ""
