@@ -358,6 +358,8 @@ The following has been tested on a Xiaomi AX3000T running OpenWrt ARM64 with rea
 - Mullvad exit-IP verification and DNS through the tunnel.
 - Automatic QUIC-to-Shadowsocks failover after terminating the MASQUE process.
 - LWO v2 on a live relay, including handshake padding and an LWO-v2-to-QUIC failover test.
+- LWO v2 under load: a 10 MB download at 3.30 MB/s, three concurrent 5 MB downloads with HTTP 200,
+  no OOM events, and approximately 22 MB of available RAM after the test.
 - Scheduled reselection using a shortened test interval.
 - Memory behavior under single and concurrent downloads.
 
