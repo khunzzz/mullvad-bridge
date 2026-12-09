@@ -13,7 +13,7 @@ The project includes:
 ## Features
 
 - Country, city, and individual relay selection.
-- Five transport methods: LWO, QUIC/MASQUE, Shadowsocks, UDP-over-TCP, and plain WireGuard.
+- LWO v1 and v2, QUIC/MASQUE, Shadowsocks, UDP-over-TCP, and plain WireGuard.
 - Automatic failover when a relay or transport stops responding.
 - Selection based on transport masking, failure history, and measured latency.
 - Periodic re-evaluation instead of keeping one connection indefinitely.
@@ -36,7 +36,7 @@ Dedicated sing-box process
         v
 WireGuard inside the selected transport
         |
-        +--> LWO, UDP 53
+        +--> LWO v1/v2, UDP 53
         +--> QUIC/MASQUE, UDP 443
         +--> Shadowsocks, UDP 443
         +--> UDP-over-TCP, TCP 5001
@@ -46,7 +46,7 @@ WireGuard inside the selected transport
 Mullvad relay
 ```
 
-All methods carry the same encrypted WireGuard tunnel. LWO and Shadowsocks are obfuscation layers, not replacements for WireGuard encryption. QUIC uses MASQUE over HTTP/3 with Mullvad's official implementation. UDP-over-TCP frames each UDP datagram with a 16-bit big-endian length, matching Mullvad's protocol.
+All methods carry the same encrypted WireGuard tunnel. LWO and Shadowsocks are obfuscation layers, not replacements for WireGuard encryption. LWO v2 adds randomized handshake padding, length-dependent obfuscation, and packet validation; the default wireguard-go timer values fall within its required ranges. QUIC uses MASQUE over HTTP/3 with Mullvad's official implementation. UDP-over-TCP frames each UDP datagram with a 16-bit big-endian length, matching Mullvad's protocol.
 
 ## Requirements
 
@@ -150,12 +150,13 @@ Podkop applies the first matching rule. If an earlier section already contains t
 The default method order is:
 
 ```text
-lwo,quic,ss,tcp,plain
+lwo2,lwo,quic,ss,tcp,plain
 ```
 
 | Method | Default endpoint | Role |
 |---|---|---|
-| `lwo` | UDP 53 | Preferred masked WireGuard transport |
+| `lwo2` | UDP 53 | Preferred LWO v2 transport with randomized handshake padding |
+| `lwo` | UDP 53 | LWO v1 fallback |
 | `quic` | UDP 443 | MASQUE over HTTP/3 using Mullvad's official client |
 | `ss` | UDP 443 | WireGuard over Shadowsocks |
 | `tcp` | TCP 5001 | Fallback for networks that restrict UDP |
@@ -181,7 +182,7 @@ No transport can be guaranteed undetectable by an ISP or a particular deep packe
 | `WG_ADDRESS` | `REPLACE_ADDRESS` | WireGuard address assigned by Mullvad |
 | `WG_PRIVATE_KEY` | `REPLACE_PRIVATE_KEY` | Router's private WireGuard key |
 | `LOCATION` | `se` | Country, city, or relay hostname |
-| `METHODS` | `lwo,quic,ss,tcp,plain` | Ordered transport list |
+| `METHODS` | `lwo2,lwo,quic,ss,tcp,plain` | Ordered transport list |
 | `MAX_RELAYS` | `4` | Maximum relays considered per round |
 | `SOCKS_ADDR` | `127.0.0.1:1081` | Local proxy listener |
 | `CONNECT_TIMEOUT` | `15` | Seconds allowed per candidate |
@@ -356,6 +357,7 @@ The following has been tested on a Xiaomi AX3000T running OpenWrt ARM64 with rea
 - LWO, Shadowsocks, QUIC/MASQUE, and UDP-over-TCP on port 5001.
 - Mullvad exit-IP verification and DNS through the tunnel.
 - Automatic QUIC-to-Shadowsocks failover after terminating the MASQUE process.
+- LWO v2 on a live relay, including handshake padding and an LWO-v2-to-QUIC failover test.
 - Scheduled reselection using a shortened test interval.
 - Memory behavior under single and concurrent downloads.
 

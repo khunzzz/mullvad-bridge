@@ -36,7 +36,7 @@ const defaultHealthGateway = "http://10.64.0.1/"
 
 func defaultSettings() Settings {
 	return Settings{
-		Methods:          []string{"lwo", "quic", "ss", "tcp", "plain"},
+		Methods:          []string{"lwo2", "lwo", "quic", "ss", "tcp", "plain"},
 		MaxRelays:        8,
 		SocksAddr:        "127.0.0.1:1081",
 		LWOPort:          53,
@@ -81,11 +81,11 @@ func parseSettings(raw string) (Settings, error) {
 		for _, m := range strings.Split(v, ",") {
 			m = strings.ToLower(strings.TrimSpace(m))
 			switch m {
-			case "lwo", "quic", "ss", "tcp", "plain":
+			case "lwo2", "lwo", "quic", "ss", "tcp", "plain":
 				methods = append(methods, m)
 			case "":
 			default:
-				return s, fmt.Errorf("METHODS: unknown method %q (lwo, quic, ss, tcp, plain)", m)
+				return s, fmt.Errorf("METHODS: unknown method %q (lwo2, lwo, quic, ss, tcp, plain)", m)
 			}
 		}
 		if len(methods) > 0 {

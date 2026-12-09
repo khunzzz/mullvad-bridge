@@ -105,6 +105,8 @@ MULTIPLEX_SPAWN_DELAY_MS=500
 
 ## Priority 4 — Implement LWO v2 with full timer compatibility
 
+**Status:** Implemented in `mvctl 2.4.0` as the separate `lwo2` method. The implementation includes randomized handshake padding, packet validation, length-dependent obfuscation, and upstream-compatible round-trip tests. The default wireguard-go timers were verified to fall within the required LWO v2 ranges. A live connection and LWO-v2-to-QUIC failover were validated on a live relay.
+
 **Value:** Better resistance to WireGuard fingerprinting and traffic classification.
 
 Relevant upstream behavior includes:
@@ -194,7 +196,7 @@ For changes affecting long-term connection management, also run a 24-hour soak t
 1. Endpoint/port expansion and relay weighting
 2. API access fallback
 3. Bounded two-candidate multiplexer
-4. LWO v2 with full timer compatibility
+4. LWO v2 with full timer compatibility (completed in 2.4.0)
 5. Ownership/provider filters and relay-list transparency
 6. Separate review of DAITA, multihop, PQ, and engine migration
 ```

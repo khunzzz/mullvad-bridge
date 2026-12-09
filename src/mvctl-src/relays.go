@@ -166,12 +166,24 @@ func (r Relay) hasLWO() bool {
 	return false
 }
 
+func (r Relay) hasLWO2() bool {
+	for _, f := range r.Features {
+		if f == "lwo_v2" {
+			return true
+		}
+	}
+	return false
+}
+
 func (r Relay) hasQUIC() bool {
 	return r.QUIC != nil && len(r.QUIC.AddrIn) > 0 && r.QUIC.Token != "" && r.QUIC.Domain != ""
 }
 
 func (r Relay) methods() []string {
 	var m []string
+	if r.hasLWO2() {
+		m = append(m, "lwo2")
+	}
 	if r.hasLWO() {
 		m = append(m, "lwo")
 	}

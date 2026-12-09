@@ -32,7 +32,7 @@ func buildConfig(s Settings, c Candidate) (map[string]any, error) {
 	var detour string
 	var outbounds []any
 	switch c.Method {
-	case "lwo":
+	case "lwo", "lwo2":
 		// peer is mvctl's own forwarder
 		peerPort = s.LWOListenPort
 	case "quic":

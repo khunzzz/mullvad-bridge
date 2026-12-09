@@ -12,9 +12,9 @@ WG_PRIVATE_KEY=REPLACE_PRIVATE_KEY
 # List: `mvctl locations`, `mvctl locations se`, `mvctl relays se`. Change: `mvctl set de`.
 LOCATION=se
 
-# Obfuscation methods tried on each relay, in this order: lwo (UDP 53), ss (UDP 443),
-# plain (bare WireGuard, only if nothing blocks it).
-METHODS=lwo,quic,ss,tcp,plain
+# Obfuscation methods tried on each relay, in this order: lwo2/lwo (UDP 53),
+# quic (UDP 443), ss (UDP 443), tcp (TCP 5001), then plain WireGuard.
+METHODS=lwo2,lwo,quic,ss,tcp,plain
 
 # MTU override; 0 keeps the safe per-method defaults.
 MTU=0

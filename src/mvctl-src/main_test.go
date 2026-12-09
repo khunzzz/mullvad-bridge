@@ -89,7 +89,7 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("parsed %+v", s)
 	}
 	d := defaultSettings()
-	if strings.Join(d.Methods, ",") != "lwo,quic,ss,tcp,plain" || d.LWOPort != 53 || d.LWOListenPort != 51820 || d.SSPort != 443 || d.QUICPort != 443 || d.TCPPort != 5001 || d.PlainPort != 51820 || d.FailThreshold != 3 || d.ReselectInterval != 6*time.Hour || len(d.HealthURLs) != 2 {
+	if strings.Join(d.Methods, ",") != "lwo2,lwo,quic,ss,tcp,plain" || d.LWOPort != 53 || d.LWOListenPort != 51820 || d.SSPort != 443 || d.QUICPort != 443 || d.TCPPort != 5001 || d.PlainPort != 51820 || d.FailThreshold != 3 || d.ReselectInterval != 6*time.Hour || len(d.HealthURLs) != 2 {
 		t.Fatalf("defaults %+v", d)
 	}
 	if _, err := parseSettings("WG_ADDRESS=198.51.100.10\n"); err == nil || !strings.Contains(err.Error(), "WG_PRIVATE_KEY") {
@@ -115,6 +115,7 @@ func TestBuildConfig(t *testing.T) {
 	s.WGAddress, s.WGPrivateKey = "198.51.100.14", "PRIV"
 	for _, c := range []Candidate{
 		{Relay: Relay{Hostname: "a", IPv4: "198.51.100.16", PublicKey: "KA", Features: []string{"lwo"}}, Method: "lwo"},
+		{Relay: Relay{Hostname: "a2", IPv4: "198.51.100.16", PublicKey: "KA", Features: []string{"lwo_v2"}}, Method: "lwo2"},
 		{Relay: Relay{Hostname: "b", IPv4: "198.51.100.17", PublicKey: "KB", SSIPv4: []string{"198.51.100.18"}}, Method: "ss"},
 		{Relay: Relay{Hostname: "c", IPv4: "198.51.100.19", PublicKey: "KC"}, Method: "plain"},
 		{Relay: Relay{Hostname: "d", IPv4: "198.51.100.20", PublicKey: "KD", QUIC: &QuicFeature{AddrIn: []string{"198.51.100.21"}, Token: "token", Domain: "d.example.invalid"}}, Method: "quic"},
@@ -133,9 +134,9 @@ func TestBuildConfig(t *testing.T) {
 			t.Fatalf("%s: %s", c.Method, b)
 		}
 		switch c.Method {
-		case "lwo":
+		case "lwo", "lwo2":
 			if peer["address"] != "127.0.0.1" || peer["port"] != float64(51820) || ep["detour"] != nil || len(m["outbounds"].([]any)) != 1 {
-				t.Fatalf("lwo: %s", b)
+				t.Fatalf("%s: %s", c.Method, b)
 			}
 		case "ss":
 			ss := m["outbounds"].([]any)[0].(map[string]any)
@@ -274,7 +275,7 @@ func TestAPIFeatures(t *testing.T) {
 func TestNormalizeAPIFeatureFormats(t *testing.T) {
 	relays := make([]map[string]any, 50)
 	for i := range relays {
-		features := any(map[string]any{"lwo": map[string]any{}, "daita": map[string]any{}, "quic": map[string]any{"addr_in": []string{"192.0.2.2"}, "token": "token", "domain": "de-ber-demo-001.example.invalid"}})
+		features := any(map[string]any{"lwo": map[string]any{}, "daita": map[string]any{}, "lwo_v2": map[string]any{}, "quic": map[string]any{"addr_in": []string{"192.0.2.2"}, "token": "token", "domain": "de-ber-demo-001.example.invalid"}})
 		if i == 1 {
 			features = []string{"lwo", "quic"}
 		} else if i == 2 {
@@ -299,8 +300,11 @@ func TestNormalizeAPIFeatureFormats(t *testing.T) {
 	if len(snap.Relays) != 50 {
 		t.Fatalf("normalized %d relays", len(snap.Relays))
 	}
-	if got := strings.Join(snap.Relays[0].Features, ","); got != "daita,lwo,quic" {
+	if got := strings.Join(snap.Relays[0].Features, ","); got != "daita,lwo,lwo_v2,quic" {
 		t.Fatalf("object features = %q", got)
+	}
+	if !snap.Relays[0].hasLWO2() {
+		t.Fatal("LWO v2 feature was not normalized")
 	}
 	if !snap.Relays[0].hasQUIC() || snap.Relays[0].QUIC.Token != "token" {
 		t.Fatalf("normalized QUIC = %+v", snap.Relays[0].QUIC)

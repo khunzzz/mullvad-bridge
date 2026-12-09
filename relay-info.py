@@ -81,6 +81,7 @@ def show(r, data):
     print(f"  WireGuard UDP     {ranges(data['port_ranges'])}")
     v2only = "lwo_v2" in r["features"] and not has_lwo_v1(r)
     print(f"  LWO v1            {'yes' if has_lwo_v1(r) else ('no, this relay only speaks v2' if v2only else 'no')}")
+    print(f"  LWO v2            {'yes' if 'lwo_v2' in r['features'] else 'no'}")
     ss_line = (f"dedicated IPv4: {', '.join(r['ss_ipv4'][:4])} (any port; use 443); "
                if r["ss_ipv4"] else "no dedicated IPv4; ")
     print(f"  Shadowsocks       {ss_line}entry IP on UDP {ranges(data['shadowsocks_port_ranges'])}")

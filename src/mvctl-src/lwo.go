@@ -72,6 +72,7 @@ func lwoDeobfuscate(pkt, key []byte) {
 type LwoForwarder struct {
 	listen, server       string
 	serverKey, clientKey []byte
+	version              int
 	lg                   *log.Logger
 
 	clientConn, serverConn *net.UDPConn
@@ -81,7 +82,11 @@ type LwoForwarder struct {
 }
 
 func NewLwoForwarder(listen, server string, serverKey, clientKey []byte, lg *log.Logger) *LwoForwarder {
-	return &LwoForwarder{listen: listen, server: server, serverKey: serverKey, clientKey: clientKey, lg: lg}
+	return &LwoForwarder{listen: listen, server: server, serverKey: serverKey, clientKey: clientKey, version: 1, lg: lg}
+}
+
+func NewLwoForwarderV2(listen, server string, serverKey []byte, lg *log.Logger) *LwoForwarder {
+	return &LwoForwarder{listen: listen, server: server, serverKey: serverKey, version: 2, lg: lg}
 }
 
 func (f *LwoForwarder) Start() error {
@@ -127,7 +132,19 @@ func (f *LwoForwarder) pumpClient() {
 		cp := *from
 		f.client.Store(&cp)
 		pkt := buf[:n]
-		lwoObfuscate(pkt, f.serverKey, byte(rand.IntN(256)))
+		if f.version == 2 {
+			padded, err := lwoV2Pad(pkt)
+			if err != nil {
+				f.lg.Printf("lwo2: padding: %v", err)
+				continue
+			}
+			if padded != nil {
+				pkt = padded
+			}
+			lwoV2Obfuscate(pkt, f.serverKey)
+		} else {
+			lwoObfuscate(pkt, f.serverKey, byte(rand.IntN(256)))
+		}
 		if _, err := f.serverConn.WriteToUDP(pkt, f.serverAddr); err != nil {
 			f.lg.Printf("lwo: send to relay: %v", err)
 		}
@@ -149,7 +166,15 @@ func (f *LwoForwarder) pumpServer() {
 			continue
 		}
 		pkt := buf[:n]
-		lwoDeobfuscate(pkt, f.clientKey)
+		if f.version == 2 {
+			verdict, trimTo := lwoV2Deobfuscate(pkt, f.serverKey)
+			if verdict == lwoV2Invalid {
+				continue
+			}
+			pkt = pkt[:trimTo]
+		} else {
+			lwoDeobfuscate(pkt, f.clientKey)
+		}
 		if dst := f.client.Load(); dst != nil {
 			if _, err := f.clientConn.WriteToUDP(pkt, dst); err == nil {
 				f.FromServer.Add(1)

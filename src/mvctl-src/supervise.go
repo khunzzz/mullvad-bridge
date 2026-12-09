@@ -186,8 +186,10 @@ func rankCandidates(candidates []Candidate, failures map[string]int) {
 
 func methodStealthPenalty(method string) time.Duration {
 	switch method {
-	case "lwo":
+	case "lwo2":
 		return 0
+	case "lwo":
+		return 25 * time.Millisecond
 	case "quic":
 		return 75 * time.Millisecond
 	case "ss":
@@ -263,13 +265,19 @@ func (s *Supervisor) recordFailureForReason(c Candidate, reason string) {
 // try brings up one candidate and waits for the tunnel to answer. On success the tunnel stays up.
 func (s *Supervisor) try(c Candidate) (bool, string) {
 	s.stopAll()
-	if c.Method == "lwo" {
+	if c.Method == "lwo" || c.Method == "lwo2" {
 		serverKey, err := parseKey(c.Relay.PublicKey)
 		if err != nil {
 			return false, "relay public key: " + err.Error()
 		}
-		f := NewLwoForwarder(net.JoinHostPort(localPeerAddr, strconv.Itoa(s.set.LWOListenPort)),
-			net.JoinHostPort(c.Relay.IPv4, strconv.Itoa(s.set.LWOPort)), serverKey, s.clientKey, log.Default())
+		listen := net.JoinHostPort(localPeerAddr, strconv.Itoa(s.set.LWOListenPort))
+		server := net.JoinHostPort(c.Relay.IPv4, strconv.Itoa(s.set.LWOPort))
+		var f *LwoForwarder
+		if c.Method == "lwo2" {
+			f = NewLwoForwarderV2(listen, server, serverKey, log.Default())
+		} else {
+			f = NewLwoForwarder(listen, server, serverKey, s.clientKey, log.Default())
+		}
 		if err := f.Start(); err != nil {
 			return false, "LWO forwarder: " + err.Error() + " (is UDP port busy? set LWO_LISTEN_PORT in settings.conf)"
 		}

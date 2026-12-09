@@ -4,7 +4,7 @@
 // with reproducible obfuscation:
 //
 //	location (country / city / server) -> candidate relays
-//	each relay: try LWO (UDP 53), QUIC/MASQUE (UDP 443), Shadowsocks (UDP 443),
+//	each relay: try LWO v2 and v1 (UDP 53), QUIC/MASQUE (UDP 443), Shadowsocks (UDP 443),
 //	UDP-over-TCP (TCP 5001), then plain WireGuard; the first answering candidate wins
 //	the winner is re-checked periodically; when it stops answering, the next candidate is used
 //
@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "2.3.0"
+const version = "2.4.0"
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
