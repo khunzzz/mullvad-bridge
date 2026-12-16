@@ -31,9 +31,14 @@ jobs:
         with:
           submodules: recursive
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - name: Test MASQUE forwarder
         working-directory: src/masque-forwarder
-        run: cargo test --locked --release
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --release --all-targets -- -D warnings
+          cargo test --locked --release
 
   python:
     runs-on: ubuntu-latest

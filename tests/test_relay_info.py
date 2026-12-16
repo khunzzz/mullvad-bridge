@@ -35,6 +35,19 @@ class SnapshotTest(unittest.TestCase):
                 self.assertNotEqual(relay.main(["tool", "--snapshot", str(dest)]), 0)
             self.assertEqual(dest.read_text(), '{"port_ranges": [], "relays": []}')
 
+    def test_show_does_not_print_quic_auth(self):
+        import io
+        from contextlib import redirect_stdout
+
+        entry = {"hostname": "xx-demo-001", "ipv4": "192.0.2.1", "active": True,
+                 "public_key": "fixture", "ss_ipv4": [], "quic": {
+                     "domain": "demo.invalid", "token": "demo-only", "addr_in": ["192.0.2.2"]}}
+        out = io.StringIO()
+        with redirect_stdout(out):
+            relay.show(entry, {"port_ranges": [], "shadowsocks_port_ranges": []})
+        self.assertNotIn("demo-only", out.getvalue())
+        self.assertIn("--auth-stdin", out.getvalue())
+
     def test_native_cache_lookup(self):
         snapshot = {"relays": [{"hostname": "xx-demo-001", "ipv4": "192.0.2.1",
                                 "features": None, "ss_ipv4": None, "active": True,

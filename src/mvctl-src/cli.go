@@ -150,7 +150,7 @@ func (a *App) listLocations(cc string) {
 		if r.hasQUIC() {
 			x.quic++
 		}
-		if len(r.SSIPv4) > 0 {
+		if r.hasSS() {
 			x.ss++
 		}
 		x.tcp++
@@ -229,7 +229,7 @@ func (a *App) showPlan() {
 	fmt.Printf("location %q, methods %s, up to %d relays -> %d candidate(s) in try order:\n",
 		set.Location, strings.Join(set.Methods, ","), set.MaxRelays, len(c))
 	for i, x := range c {
-		fmt.Printf("  %2d. %-21s %-5s %s / %s\n", i+1, x.Relay.Hostname, x.Method, x.Relay.Country, x.Relay.City)
+		fmt.Printf("  %2d. %-21s %-5s %-15s %s / %s\n", i+1, x.Relay.Hostname, x.Method, x.Endpoint, x.Relay.Country, x.Relay.City)
 	}
 }
 

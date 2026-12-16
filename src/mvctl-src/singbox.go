@@ -41,13 +41,13 @@ func buildConfig(s Settings, c Candidate) (map[string]any, error) {
 		}
 		peerPort, mtu = s.LWOListenPort, 1280
 	case "ss":
-		if len(c.Relay.SSIPv4) == 0 {
+		if !relayIPv4(c.Endpoint) {
 			return nil, fmt.Errorf("relay %s has no Shadowsocks address", c.Relay.Hostname)
 		}
 		detour, mtu = ssTag, 1280
 		outbounds = append(outbounds, map[string]any{
 			"type": "shadowsocks", "tag": ssTag,
-			"server": c.Relay.SSIPv4[0], "server_port": s.SSPort,
+			"server": c.Endpoint, "server_port": s.SSPort,
 			"method": "aes-256-gcm", "password": ssPassword,
 		})
 	case "tcp":
@@ -118,7 +118,7 @@ func writeJSON(path string, v any) error {
 	return writeFileAtomic(path, b, 0o600)
 }
 
-// Child is the sing-box process of the current candidate.
+// Child tracks one supervised process (sing-box or masque-forwarder).
 type Child struct {
 	cmd  *exec.Cmd
 	done chan struct{}
@@ -126,11 +126,10 @@ type Child struct {
 }
 
 func StartChild(bin, conf string) (*Child, error) {
-	return StartProcess(bin, "run", "-c", conf)
+	return startProcess(exec.Command(bin, "run", "-c", conf))
 }
 
-func StartProcess(bin string, args ...string) (*Child, error) {
-	cmd := exec.Command(bin, args...)
+func startProcess(cmd *exec.Cmd) (*Child, error) {
 	c := &Child{cmd: cmd, done: make(chan struct{})}
 	if err := cmd.Start(); err != nil {
 		return nil, err

@@ -6,9 +6,11 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"sort"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -177,6 +179,9 @@ func (s *Supervisor) round() error {
 }
 
 func candidateKey(c Candidate) string {
+	if c.Endpoint != "" {
+		return c.Relay.Hostname + "/" + c.Method + "/" + c.Endpoint
+	}
 	return c.Relay.Hostname + "/" + c.Method
 }
 
@@ -287,22 +292,18 @@ func (s *Supervisor) try(c Candidate) (bool, string) {
 		if !c.Relay.hasQUIC() {
 			return false, "relay has no complete QUIC configuration"
 		}
-		serverAddr := ""
-		for _, ip := range c.Relay.QUIC.AddrIn {
-			if net.ParseIP(ip).To4() != nil {
-				serverAddr = ip
-				break
-			}
-		}
-		if serverAddr == "" {
+		if !relayIPv4(c.Endpoint) {
 			return false, "relay has no QUIC IPv4 address"
 		}
-		ch, err := StartProcess(s.masquePath,
+		cmd := exec.Command(s.masquePath,
 			"--target-addr", net.JoinHostPort(c.Relay.IPv4, strconv.Itoa(s.set.PlainPort)),
-			"--server-addr", net.JoinHostPort(serverAddr, strconv.Itoa(s.set.QUICPort)),
+			"--server-addr", net.JoinHostPort(c.Endpoint, strconv.Itoa(s.set.QUICPort)),
 			"--server-hostname", c.Relay.QUIC.Domain,
 			"--bind-addr", net.JoinHostPort(localPeerAddr, strconv.Itoa(s.set.LWOListenPort)),
-			"--mtu", "1380", "--auth", "Bearer "+c.Relay.QUIC.Token)
+			"--mtu", "1380", "--connect-timeout", strconv.FormatInt(int64(s.set.ConnectTimeout/time.Second), 10),
+			"--auth-stdin")
+		cmd.Stdin = strings.NewReader("Bearer " + c.Relay.QUIC.Token + "\n")
+		ch, err := startProcess(cmd)
 		if err != nil {
 			return false, "start masque-forwarder: " + err.Error()
 		}

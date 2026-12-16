@@ -116,7 +116,7 @@ func TestBuildConfig(t *testing.T) {
 	for _, c := range []Candidate{
 		{Relay: Relay{Hostname: "a", IPv4: "198.51.100.16", PublicKey: "KA", Features: []string{"lwo"}}, Method: "lwo"},
 		{Relay: Relay{Hostname: "a2", IPv4: "198.51.100.16", PublicKey: "KA", Features: []string{"lwo_v2"}}, Method: "lwo2"},
-		{Relay: Relay{Hostname: "b", IPv4: "198.51.100.17", PublicKey: "KB", SSIPv4: []string{"198.51.100.18"}}, Method: "ss"},
+		{Relay: Relay{Hostname: "b", IPv4: "198.51.100.17", PublicKey: "KB", SSIPv4: []string{"198.51.100.18"}}, Method: "ss", Endpoint: "198.51.100.18"},
 		{Relay: Relay{Hostname: "c", IPv4: "198.51.100.19", PublicKey: "KC"}, Method: "plain"},
 		{Relay: Relay{Hostname: "d", IPv4: "198.51.100.20", PublicKey: "KD", QUIC: &QuicFeature{AddrIn: []string{"198.51.100.21"}, Token: "token", Domain: "d.example.invalid"}}, Method: "quic"},
 		{Relay: Relay{Hostname: "e", IPv4: "198.51.100.22", PublicKey: "KE"}, Method: "tcp"},

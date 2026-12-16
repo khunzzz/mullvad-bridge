@@ -108,7 +108,7 @@ def show(r, data):
             print("masque-forwarder:")
             print(f'  --server-addr {server}:443 --server-hostname {q["domain"]} \\')
             print(f'  --target-addr {r["ipv4"]}:51820 --bind-addr 127.0.0.1:51820 \\')
-            print(f'  --auth "Bearer {q["token"]}"')
+            print('  --auth-stdin  # pipe the relay Authorization header, then EOF')
             print()
 
 

@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -177,8 +179,17 @@ func (r Relay) hasLWO2() bool {
 	return false
 }
 
+func relayIPv4(raw string) bool {
+	ip, err := netip.ParseAddr(raw)
+	return err == nil && ip.Is4() && ip.IsGlobalUnicast()
+}
+
 func (r Relay) hasQUIC() bool {
-	return r.QUIC != nil && len(r.QUIC.AddrIn) > 0 && r.QUIC.Token != "" && r.QUIC.Domain != ""
+	return r.QUIC != nil && strings.TrimSpace(r.QUIC.Token) != "" && strings.TrimSpace(r.QUIC.Domain) != "" && slices.ContainsFunc(r.QUIC.AddrIn, relayIPv4)
+}
+
+func (r Relay) hasSS() bool {
+	return slices.ContainsFunc(r.SSIPv4, relayIPv4)
 }
 
 func (r Relay) methods() []string {
@@ -192,7 +203,7 @@ func (r Relay) methods() []string {
 	if r.hasQUIC() {
 		m = append(m, "quic")
 	}
-	if len(r.SSIPv4) > 0 {
+	if r.hasSS() {
 		m = append(m, "ss")
 	}
 	return append(m, "tcp", "plain")
@@ -239,21 +250,37 @@ func resolve(snap *Snapshot, loc string, max int) []Relay {
 }
 
 type Candidate struct {
-	Relay  Relay
-	Method string
+	Relay    Relay
+	Method   string
+	Endpoint string // Dedicated IPv4 for QUIC or Shadowsocks, not the WireGuard target.
 }
 
-// plan expands relays into (relay, method) pairs in the order they will be tried.
+// plan keeps method order and tries distinct dedicated IPs in catalog order.
 func plan(relays []Relay, methods []string) []Candidate {
 	var c []Candidate
 	for _, r := range relays {
 		have := r.methods()
 		for _, m := range methods {
-			for _, h := range have {
-				if h == m {
-					c = append(c, Candidate{Relay: r, Method: m})
-					break
+			if !slices.Contains(have, m) {
+				continue
+			}
+			var addresses []string
+			switch m {
+			case "quic":
+				addresses = r.QUIC.AddrIn
+			case "ss":
+				addresses = r.SSIPv4
+			default:
+				c = append(c, Candidate{Relay: r, Method: m})
+				continue
+			}
+			seen := make(map[string]bool)
+			for _, ip := range addresses {
+				if !relayIPv4(ip) || seen[ip] {
+					continue
 				}
+				seen[ip] = true
+				c = append(c, Candidate{Relay: r, Method: m, Endpoint: ip})
 			}
 		}
 	}

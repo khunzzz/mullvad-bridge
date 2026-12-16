@@ -195,7 +195,7 @@ lwo2,lwo,quic,ss,tcp,plain
 Selection considers:
 
 1. **Transport masking.** LWO and QUIC are preferred over TCP-based and unobfuscated methods.
-2. **Reliability.** Repeated failures lower a relay/method pair's priority. Configuration changes and scheduled reselection are not counted as network failures.
+2. **Reliability.** For QUIC and Shadowsocks, each distinct usable dedicated IPv4 address gets its own attempt and RTT/failure history. `mvctl plan` shows these addresses in initial order; the running supervisor can reorder them based on previous results. `MAX_RELAYS` limits relays, not address attempts. Configuration changes and scheduled reselection are not counted as network failures.
 3. **Latency.** Successful probes update an exponentially weighted moving average of RTT. A transport-specific masking penalty is included, so the fastest connection is not always selected at the expense of masking.
 4. **Periodic exploration.** Once a day, unmeasured candidates are considered first. This prevents a permanently pinned relay without causing frequent reconnections.
 
@@ -266,7 +266,8 @@ The response must contain:
 - `settings.conf`, runtime configuration, and status files are written with `0600` permissions. The runtime directory is `0700`.
 - Configuration and status updates use atomic file replacement.
 - Every generated sing-box configuration is validated before the process starts.
-- TLS key logging is not enabled in `masque-forwarder`.
+- `mvctl` passes the public relay authorization header to `masque-forwarder` over stdin, not in process arguments. It is not your Mullvad account number or account API token. The manual `--auth` option remains for compatibility but exposes its value in process listings.
+- `masque-forwarder` only accepts a loopback listener. TLS key logging is not enabled. The pinned upstream MASQUE client does not authenticate the server certificate; the inner WireGuard tunnel authenticates the VPN peer. Do not use this helper as a general-purpose secure UDP proxy.
 - QUIC uses Mullvad's official MASQUE implementation, pinned to a stable source revision.
 - The service has no kill switch. Only traffic explicitly routed by Podkop uses Mullvad.
 - The project does not provide DAITA, multihop, split tunneling, or IPv6 inside the tunnel.
@@ -343,11 +344,17 @@ go vet ./...
 
 The Rust dependency is pinned to Mullvad VPN 2026.6 at commit `c1d8b33dc849d90e639d85f24daf47b39e21956a`.
 
+**Upgrade and rollback:** install `mvctl` and `masque-forwarder` together with the service stopped. The new supervisor requires `--auth-stdin` and `--connect-timeout`; an old helper will exit instead of connecting. To roll back, restore both previous binaries and restart the service. No settings or catalog migration is required.
+
+The standalone helper takes one printable ASCII Authorization value (up to 4096 bytes, optional LF or CRLF) on `--auth-stdin`; close the pipe after writing. The handshake and CONNECT-UDP deadline defaults to 15 seconds; `mvctl` supplies `CONNECT_TIMEOUT`. This is separate from the optional idle timeout. Both use positive integer seconds. The MASQUE MTU includes IP overhead and is separate from the inner WireGuard MTU.
+
+The loopback integration test requires `openssl` on the build host, not the router. It generates a temporary certificate in memory and tests the executable against the pinned MASQUE server, not the public VPN service.
+
 ```sh
 cd src/masque-forwarder
 cargo test --locked --release
 cargo fmt --check
-cargo clippy --locked --release -- -D warnings
+cargo clippy --locked --release --all-targets -- -D warnings
 ```
 
 For the router, build the statically linked ARM64 target:

@@ -1,6 +1,6 @@
 [package]
 name = "masque-forwarder"
-version = "1.0.0"
+version = "1.1.0-dev"
 edition = "2024"
 rust-version = "1.97"
 license = "GPL-3.0-or-later"
@@ -13,6 +13,9 @@ log = "0.4"
 mullvad-masque-proxy = { git = "https://github.com/mullvad/mullvadvpn-app", rev = "c1d8b33dc849d90e639d85f24daf47b39e21956a" }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 
 [profile.release]
 lto = true

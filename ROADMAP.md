@@ -32,16 +32,15 @@ Target device profile: OpenWrt ARM64 with approximately 256 MB of RAM and no swa
 
 **Value:** High reliability improvement for very little memory cost.
 
-Current limitations:
+Implemented locally and covered by automated tests: QUIC and Shadowsocks use distinct eligible IPv4 addresses in catalog order, with independent failure and RTT tracking. Router validation is pending.
 
-- Only the first Shadowsocks IPv4 address is used.
-- Only the first QUIC IPv4 address is used.
+Remaining limitations:
+
 - UDP-over-TCP uses one configured port.
 - Relay `weight` is not considered.
 
 Planned changes:
 
-- Expand candidates across all valid IPv4 Shadowsocks and QUIC addresses.
 - Support UDP-over-TCP port rotation: `5001`, `80`, then `443`, while preserving an explicit port override.
 - Exclude the immediately previous relay when an equivalent candidate is available.
 - Use Mullvad's relay `weight` during otherwise equivalent random selection.
