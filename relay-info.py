@@ -6,7 +6,7 @@
     relay-info.py --snapshot FILE        write the trimmed relay list to FILE (for offline use)
 
 Data comes from the public relay list https://api.mullvad.net/app/v1/relays. If it is
-unreachable (it is blocked in some places), relays-snapshot.json next to this script is used.
+unreachable, lookups can use relays-snapshot.json next to this script. Exports require a fresh fetch.
 
 Facts baked in, taken from the Mullvad client source (tunnel-obfuscation/src/shadowsocks.rs):
 Shadowsocks obfuscation uses method aes-256-gcm with the password "mullvad".
@@ -15,6 +15,7 @@ import datetime
 import json
 import os
 import sys
+import tempfile
 import urllib.request
 
 API = "https://api.mullvad.net/app/v1/relays"
@@ -63,7 +64,8 @@ def load(allow_net=True):
             return normalize(fetch(API)), API
         except Exception as e:  # noqa: BLE001 - any network/parse problem falls back to the snapshot
             print(f"# relay API unreachable ({e}); using {os.path.basename(SNAP)}", file=sys.stderr)
-    return normalize(json.load(open(SNAP))), os.path.basename(SNAP)
+    with open(SNAP, encoding="utf-8") as source:
+        return normalize(json.load(source)), os.path.basename(SNAP)
 
 
 def ranges(rs):
@@ -71,7 +73,7 @@ def ranges(rs):
 
 
 def has_lwo_v1(r):
-    return "lwo" in r["features"]
+    return "lwo" in (r.get("features") or [])
 
 
 def show(r, data):
@@ -79,9 +81,10 @@ def show(r, data):
     print(f"  entry IPv4        {r['ipv4']}")
     print(f"  public_key        {r['public_key']}")
     print(f"  WireGuard UDP     {ranges(data['port_ranges'])}")
-    v2only = "lwo_v2" in r["features"] and not has_lwo_v1(r)
+    has_v2 = "lwo_v2" in (r.get("features") or [])
+    v2only = has_v2 and not has_lwo_v1(r)
     print(f"  LWO v1            {'yes' if has_lwo_v1(r) else ('no, this relay only speaks v2' if v2only else 'no')}")
-    print(f"  LWO v2            {'yes' if 'lwo_v2' in r['features'] else 'no'}")
+    print(f"  LWO v2            {'yes' if has_v2 else 'no'}")
     ss_line = (f"dedicated IPv4: {', '.join(r['ss_ipv4'][:4])} (any port; use 443); "
                if r["ss_ipv4"] else "no dedicated IPv4; ")
     print(f"  Shadowsocks       {ss_line}entry IP on UDP {ranges(data['shadowsocks_port_ranges'])}")
@@ -123,8 +126,24 @@ def listing(data, cc=None):
 
 def main(argv):
     if len(argv) == 3 and argv[1] == "--snapshot":
-        data, _ = load()
-        json.dump(data, open(argv[2], "w"), indent=1, ensure_ascii=False)
+        tmp = None
+        try:
+            data = normalize(fetch(API))
+            if not any(r.get("active") for r in data["relays"]):
+                raise ValueError("no active relays")
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
+                                             dir=os.path.dirname(os.path.abspath(argv[2])),
+                                             prefix=".relays-snapshot-") as output:
+                tmp = output.name
+                json.dump(data, output, indent=1, ensure_ascii=False)
+            os.replace(tmp, argv[2])
+            tmp = None
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            print(f"snapshot export failed: {exc}", file=sys.stderr)
+            return 1
+        finally:
+            if tmp is not None:
+                os.unlink(tmp)
         print(f"wrote {argv[2]}: {len(data['relays'])} relays")
         return 0
     if argv[1:2] == ["--list"]:
@@ -139,7 +158,7 @@ def main(argv):
     # the config generator may print the endpoint as an IP or as <hostname>.relays.mullvad.net
     key = key.replace(".relays.mullvad.net", "")
     for r in data["relays"]:
-        if r["hostname"].lower() == key or r["ipv4"] == key or r["ipv6"] == key:
+        if r["hostname"].lower() == key or r["ipv4"] == key or r.get("ipv6") == key:
             print(f"# source: {src}\n")
             show(r, data)
             return 0

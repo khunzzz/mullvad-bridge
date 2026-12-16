@@ -40,4 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Check relay tools
-        run: python3 -m py_compile relay-info.py
+        run: |
+          python3 -m py_compile relay-info.py
+          python3 -m unittest discover -s tests
+          python3 tests/check_catalog.py

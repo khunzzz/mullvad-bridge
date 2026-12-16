@@ -8,7 +8,7 @@ The project includes:
 - `sing-box`: the WireGuard endpoint and local proxy listener.
 - `masque-forwarder`: QUIC/MASQUE transport based on Mullvad's official client library.
 - LWO and UDP-over-TCP forwarders built into `mvctl`.
-- A local relay snapshot that is refreshed through the active tunnel.
+- A device-local relay cache, populated at installation and refreshed through the active tunnel.
 
 ## Features
 
@@ -65,15 +65,45 @@ The service does not modify `/usr/bin/sing-box`, `podkop-engine`, `/etc/config/n
 cp settings.conf.example settings.conf
 R=192.0.2.1  # replace with your router address
 ssh root@$R 'mkdir -p /opt/mullvad-bridge'
-python3 relay-info.py --snapshot relays-snapshot.json || exit 1
-scp sing-box mvctl masque-forwarder settings.conf relays-snapshot.json mullvad-bridge.init \
+scp sing-box mvctl masque-forwarder settings.conf mullvad-bridge.init \
     root@$R:/opt/mullvad-bridge/
 ssh root@$R 'chmod +x /opt/mullvad-bridge/sing-box /opt/mullvad-bridge/mvctl /opt/mullvad-bridge/masque-forwarder'
 ```
 
 `settings.conf` is deliberately excluded from Git. Only the placeholder `settings.conf.example` is tracked.
 
-### 2. Register the router
+### 2. Install the relay list
+
+No relay database ships in Git. On first installation, run the following from your
+workstation. This makes an HTTPS request from the router to Mullvad's public API
+**outside the tunnel**. No account number or device key is required.
+
+```sh
+ssh root@$R 'cd /opt/mullvad-bridge && ./mvctl bootstrap'
+```
+
+If direct API access is blocked or unwanted, skip that command. On a trusted
+workstation with Python 3 and API access, use the offline installation instead:
+
+```sh
+(
+  set -e
+  tmpdir=$(mktemp -d)
+  trap 'rm -f "$tmpdir/relays-snapshot.json"; rmdir "$tmpdir"' EXIT
+  python3 relay-info.py --snapshot "$tmpdir/relays-snapshot.json"
+  scp "$tmpdir/relays-snapshot.json" root@$R:/opt/mullvad-bridge/relays-snapshot.incoming.json
+  ssh root@$R 'cd /opt/mullvad-bridge && ./mvctl bootstrap relays-snapshot.incoming.json && rm -f relays-snapshot.incoming.json'
+)
+```
+
+The file form never goes online. Import only files you trust: structural checks
+cannot authenticate the server keys. Both commands validate the data before
+atomically replacing `relays-snapshot.json` (mode `0600`) next to `mvctl`.
+A failed import or download leaves the previous cache intact. Skip this step on
+upgrades with a working cache. Normal starts never download a missing list
+directly; scheduled refreshes use the active tunnel only.
+
+### 3. Register the router
 
 ```sh
 ssh root@$R
@@ -91,7 +121,7 @@ If the API is unreachable, `mvctl` keeps the generated key in `pending-key` and 
 
 The fallback output contains account and device information and must be treated as sensitive.
 
-### 3. Review the relay plan
+### 4. Review the relay plan
 
 ```sh
 ./mvctl locations
@@ -100,15 +130,15 @@ The fallback output contains account and device information and must be treated 
 ./mvctl plan
 ```
 
-Set a location from `settings.conf` or directly:
+Set a location from `settings.conf` or directly. The individual relay name below is fictitious; substitute a name returned by `./mvctl relays de`:
 
 ```sh
 ./mvctl set de              # country
 ./mvctl set de-fra          # city
-./mvctl set de-fra-demo-004   # individual relay
+# ./mvctl set de-fra-demo-004  # example only
 ```
 
-### 4. Install and start the service
+### 5. Install and start the service
 
 ```sh
 cp /opt/mullvad-bridge/mullvad-bridge.init /etc/init.d/mullvad-bridge
@@ -127,7 +157,7 @@ cd /opt/mullvad-bridge
 
 A healthy result includes `state: connected`, the relay, method, RTT, and Mullvad exit IP.
 
-### 5. Configure Podkop
+### 6. Configure Podkop
 
 The following creates only the `mullvad` section:
 
@@ -204,6 +234,7 @@ The init script sets `GOGC=50` and `GOMEMLIMIT=48MiB` for the Go processes. Thes
 
 | Command | Purpose |
 |---|---|
+| `mvctl bootstrap [file]` | Fetch the initial list directly, or install a local file offline |
 | `mvctl status` | Show state, relay, method, RTT, exit IP, and recent failures |
 | `mvctl check` | Run an immediate in-tunnel health check |
 | `mvctl locations [cc]` | List countries or cities with per-method relay counts |
@@ -268,6 +299,11 @@ This normally indicates an invalid `settings.conf`, an unavailable forwarder por
 ### `state: connected`, but `mvctl check` fails
 
 The relay may have just stopped responding or a reselection may already be in progress. Repeat the check after a few seconds and inspect `last_round` if the state changes.
+
+### Missing relay cache
+
+Run the online or offline installation in step 2 before starting the service.
+Never commit the generated list, including exports under other names.
 
 ### Relay snapshot refresh fails
 

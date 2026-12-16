@@ -17,12 +17,13 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
 )
 
-const version = "2.4.0"
+const version = "2.5.0"
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
@@ -73,6 +74,20 @@ func main() {
 
 	a := &App{dir: dir, runDir: runDir, proxy: proxy, apiBase: apiBase}
 	switch cmd[0] {
+	case "bootstrap":
+		_, path, _, _, _, _ := a.paths()
+		switch {
+		case len(cmd) == 1:
+			err = downloadSnapshot(path, &http.Client{}, relayAPI)
+		case len(cmd) == 2 && cmd[1] != "":
+			err = importSnapshot(path, cmd[1])
+		default:
+			fatalf("usage: mvctl bootstrap [snapshot-file]")
+		}
+		if err != nil {
+			fatalf("bootstrap: %v; for offline setup use mvctl bootstrap <snapshot-file>", err)
+		}
+		fmt.Println("relay cache installed:", path)
 	case "run":
 		a.run()
 	case "status":
@@ -129,6 +144,8 @@ func main() {
 func usage() {
 	fmt.Printf(`mvctl %s — Mullvad WireGuard tunnel manager for OpenWrt (no Mullvad app)
 
+  mvctl bootstrap              download the public relay list before starting the tunnel
+  mvctl bootstrap <file>       install a trusted local relay snapshot without network access
   mvctl register <account>     create this router's WireGuard key on your Mullvad account and
                                save it to settings.conf (the account number is not stored)
   mvctl devices <account>      keys registered on the account
@@ -137,7 +154,7 @@ func usage() {
   mvctl run                    supervise the tunnel (started by /etc/init.d/mullvad-bridge)
   mvctl status                 current state: relay, method, exit IP, last errors
   mvctl check                  status + one in-tunnel HTTP check right now
-  mvctl set <location>         switch location: country (se), city (se-sto) or server (se-sto-demo-009)
+  mvctl set <location>         switch location: country (se), city (se-sto) or server (see mvctl relays)
   mvctl locations [cc]         countries with usable relays; with a country code lists its cities
   mvctl relays <location>      relays of a location and the methods available on each
   mvctl plan                   candidate order the supervisor would try right now

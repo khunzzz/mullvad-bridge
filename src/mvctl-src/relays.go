@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -137,6 +136,9 @@ func normalizeAPI(raw []byte) (*Snapshot, error) {
 
 func loadSnapshot(path string) (*Snapshot, error) {
 	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w; run mvctl bootstrap or mvctl bootstrap <snapshot-file> first", err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -284,26 +286,5 @@ func refreshSnapshot(path, socksAddr string) error {
 func refreshSnapshotOnce(path, socksAddr string) error {
 	cl, done := proxyClient(socksAddr)
 	defer done()
-	cl.Timeout = 45 * time.Second
-	resp, err := cl.Get(relayAPI)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: HTTP %d", relayAPI, resp.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return err
-	}
-	snap, err := normalizeAPI(raw)
-	if err != nil {
-		return err
-	}
-	out, err := json.MarshalIndent(snap, "", " ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(path, out, 0o644)
+	return downloadSnapshot(path, cl, relayAPI)
 }
